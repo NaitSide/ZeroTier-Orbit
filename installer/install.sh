@@ -95,13 +95,14 @@ interactive_menu() {
         client_action="Как подключить устройство к сети ZeroTier"
         controller_action="Установить Orbit для существующего контроллера ZeroTier"
         if ztpanel_container_exists; then
-          controller_action="Проверить установку Orbit"
+          controller_action="Установить / обновить Orbit"
         fi
       fi
     fi
 
     cat <<EOF
 
+----------------------------------------
 Orbit v${NAIT_ZTR_INSTALLER_VERSION}
 
 1) ${controller_action}

@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { t } from '../i18n'
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useToast } from 'primevue/usetoast'
 import { useConfirm } from 'primevue/useconfirm'
+import ConfirmDialog from 'primevue/confirmdialog'
 import { api, errorMessage } from '../api/client'
 import { useAuthStore } from '../stores/auth'
 import Tabs from 'primevue/tabs'
@@ -40,6 +41,10 @@ interface NetworkSummary {
 }
 
 const props = defineProps<{ id: string }>()
+// The router keys this view by organization. Finish pending writes for their original ID.
+const orgId = props.id
+const requests = new AbortController()
+onBeforeUnmount(() => requests.abort())
 const router = useRouter()
 const toast = useToast()
 const confirm = useConfirm()
@@ -48,21 +53,25 @@ const auth = useAuthStore()
 const org = ref<Organization | null>(null)
 const networks = ref<NetworkSummary[]>([])
 const loading = ref(true)
+const loadError = ref('')
 
 const myRole = computed(() => org.value?.members.find((m) => m.username === auth.username)?.role)
 const isAdmin = computed(() => myRole.value === 'ADMIN')
 
 async function load() {
+  const { signal } = requests
+  if (signal.aborted) return
   loading.value = true
+  loadError.value = ''
   try {
     const [{ data: orgData }, { data: netData }] = await Promise.all([
-      api.get<Organization>(`/organizations/${props.id}`),
-      api.get<NetworkSummary[]>(`/organizations/${props.id}/networks`),
+      api.get<Organization>(`/organizations/${orgId}`, { signal }),
+      api.get<NetworkSummary[]>(`/organizations/${orgId}/networks`, { signal }),
     ])
     org.value = orgData
     networks.value = netData
   } catch (err) {
-    toast.add({ severity: 'error', summary: t('Could not load organization'), detail: errorMessage(err), life: 5000 })
+    if (!signal.aborted) loadError.value = errorMessage(err, t('Could not load organization'))
   } finally {
     loading.value = false
   }
@@ -78,13 +87,14 @@ async function createNetwork() {
   creatingNet.value = true
   try {
     const { data: net } = await api.post('/networks', { name: newNetName.value || t('New network') })
-    await api.post(`/organizations/${props.id}/networks/${net.nwid}`)
+    await api.post(`/organizations/${orgId}/networks/${net.nwid}`)
+    if (requests.signal.aborted) return
     createNetOpen.value = false
     newNetName.value = ''
     await load()
     toast.add({ severity: 'success', summary: t('Network created'), life: 3000 })
   } catch (err) {
-    toast.add({ severity: 'error', summary: t('Could not create network'), detail: errorMessage(err), life: 5000 })
+    if (!requests.signal.aborted) toast.add({ severity: 'error', summary: t('Could not create network'), detail: errorMessage(err), life: 5000 })
   } finally {
     creatingNet.value = false
   }
@@ -96,13 +106,14 @@ function openNetwork(network: NetworkSummary) {
 
 function removeFromOrg(network: NetworkSummary) {
   confirm.require({
+    group: 'organization',
     message: `Remove "${network.name}" from this organization? The network itself is not deleted.`,
     header: t('Remove network'),
     icon: 'pi pi-exclamation-triangle',
     acceptProps: { severity: 'danger', label: t('Remove') },
     rejectProps: { severity: 'secondary', outlined: true, label: t('Cancel') },
     accept: async () => {
-      await api.delete(`/organizations/${props.id}/networks/${network.nwid}`)
+      await api.delete(`/organizations/${orgId}/networks/${network.nwid}`)
       await load()
     },
   })
@@ -122,13 +133,14 @@ async function addMember() {
   if (!newMemberName.value) return
   addingMember.value = true
   try {
-    await api.post(`/organizations/${props.id}/members`, { username: newMemberName.value, role: newMemberRole.value })
+    await api.post(`/organizations/${orgId}/members`, { username: newMemberName.value, role: newMemberRole.value })
+    if (requests.signal.aborted) return
     addMemberOpen.value = false
     newMemberName.value = ''
     await load()
     toast.add({ severity: 'success', summary: t('Member added'), life: 3000 })
   } catch (err) {
-    toast.add({ severity: 'error', summary: t('Could not add member'), detail: errorMessage(err), life: 5000 })
+    if (!requests.signal.aborted) toast.add({ severity: 'error', summary: t('Could not add member'), detail: errorMessage(err), life: 5000 })
   } finally {
     addingMember.value = false
   }
@@ -136,13 +148,14 @@ async function addMember() {
 
 function removeMember(member: OrgMember) {
   confirm.require({
+    group: 'organization',
     message: `Remove ${member.username} from this organization?`,
     header: t('Remove member'),
     icon: 'pi pi-exclamation-triangle',
     acceptProps: { severity: 'danger', label: t('Remove') },
     rejectProps: { severity: 'secondary', outlined: true, label: t('Cancel') },
     accept: async () => {
-      await api.delete(`/organizations/${props.id}/members/${member.username}`)
+      await api.delete(`/organizations/${orgId}/members/${member.username}`)
       await load()
     },
   })
@@ -151,9 +164,15 @@ function removeMember(member: OrgMember) {
 
 <template>
   <div class="zp-page">
+    <ConfirmDialog group="organization" />
     <div v-if="loading">
       <Skeleton height="2.4rem" style="margin-bottom: 14px" />
       <Skeleton height="10rem" />
+    </div>
+
+    <div v-else-if="loadError" class="zp-empty" role="alert">
+      <p>{{ loadError }}</p>
+      <Button :label="t('Retry')" icon="pi pi-refresh" @click="load" />
     </div>
 
     <template v-else-if="org">

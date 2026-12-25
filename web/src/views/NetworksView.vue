@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { t } from '../i18n'
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
+import type { Organization } from '../stores/orgs'
 import { useRouter } from 'vue-router'
 import { useToast } from 'primevue/usetoast'
 import { useConfirm } from 'primevue/useconfirm'
@@ -12,6 +13,7 @@ import Tag from 'primevue/tag'
 import Dialog from 'primevue/dialog'
 import InputText from 'primevue/inputtext'
 import Skeleton from 'primevue/skeleton'
+import Checkbox from 'primevue/checkbox'
 
 interface NetworkSummary {
   id: string
@@ -19,6 +21,7 @@ interface NetworkSummary {
   name: string
   private: boolean
   memberCount: number
+  organization?: string
 }
 
 const router = useRouter()
@@ -26,6 +29,11 @@ const toast = useToast()
 const confirm = useConfirm()
 
 const networks = ref<NetworkSummary[]>([])
+const unassignedOnly = ref(false)
+const visibleNetworks = computed(() => unassignedOnly.value
+  ? networks.value.filter(network => network.organization === undefined)
+  : networks.value)
+const incomplete = ref(false)
 const loading = ref(true)
 
 const createDialogOpen = ref(false)
@@ -34,10 +42,30 @@ const creating = ref(false)
 
 async function loadNetworks() {
   loading.value = true
+  incomplete.value = false
   try {
-    const { data } = await api.get<NetworkSummary[]>('/networks')
-    networks.value = data
+    const [{ data: personal }, { data: organizations }] = await Promise.all([
+      api.get<NetworkSummary[]>('/networks'),
+      api.get<Organization[]>('/organizations'),
+    ])
+    // Fetch through the membership-checked endpoints. A network can move while requests run.
+    const byId = new Map(personal.map(network => [network.nwid, network]))
+    const results = await Promise.allSettled(organizations.map(async org => {
+      const { data } = await api.get<NetworkSummary[]>(`/organizations/${encodeURIComponent(org.id)}/networks`)
+      return data.map(network => ({ ...network, organization: org.name }))
+    }))
+    for (const result of results) {
+      if (result.status === 'rejected') {
+        incomplete.value = true
+        continue
+      }
+      for (const network of result.value) byId.set(network.nwid, network)
+    }
+    networks.value = [...byId.values()].sort((a, b) =>
+      (a.name || '').localeCompare(b.name || '') || a.nwid.localeCompare(b.nwid))
   } catch (err) {
+    networks.value = []
+    incomplete.value = true
     toast.add({ severity: 'error', summary: t('Could not load networks'), detail: errorMessage(err), life: 5000 })
   } finally {
     loading.value = false
@@ -50,6 +78,7 @@ async function createNetwork() {
   creating.value = true
   try {
     await api.post('/networks', { name: newNetworkName.value || t('New network') })
+    unassignedOnly.value = false
     createDialogOpen.value = false
     newNetworkName.value = ''
     await loadNetworks()
@@ -88,31 +117,39 @@ function openNetwork(network: NetworkSummary) {
 <template>
   <div class="zp-page">
     <div class="zp-page-header">
-      <div>
-        <h1>{{ t('My networks') }}</h1>
-        <p class="zp-page-subtitle">{{ t('Networks not assigned to any organization') }}</p>
-      </div>
+      <h1>{{ t('My networks') }}</h1>
       <div class="zp-actions">
+        <label class="zp-row" style="cursor: pointer">
+          <Checkbox v-model="unassignedOnly" binary />
+          {{ t('Without organization') }}
+        </label>
         <Button :label="t('Add network')" icon="pi pi-plus" @click="createDialogOpen = true" />
       </div>
     </div>
 
+    <div v-if="incomplete" class="zp-row" role="alert">
+      {{ t('Some networks could not be loaded.') }}
+      <Button :label="t('Retry')" text @click="loadNetworks" />
+    </div>
     <div class="zp-card" style="padding: 0">
       <div v-if="loading" style="padding: 22px">
         <Skeleton height="2.4rem" class="mb-2" v-for="i in 3" :key="i" style="margin-bottom: 10px" />
       </div>
 
-      <div v-else-if="networks.length === 0" class="zp-empty">
+      <div v-else-if="visibleNetworks.length === 0 && !incomplete" class="zp-empty">
         <i class="pi pi-sitemap" style="font-size: 28px; opacity: 0.4" />
-        <p>{{ t('No networks yet. Create one to get started.') }}</p>
+        <p>{{ unassignedOnly ? t('No networks without an organization.') : t('No networks yet. Create one to get started.') }}</p>
         <Button :label="t('Add network')" icon="pi pi-plus" @click="createDialogOpen = true" />
       </div>
 
-      <DataTable v-else :value="networks" @row-click="(e) => openNetwork(e.data)" row-hover style="cursor: pointer">
+      <DataTable v-else-if="visibleNetworks.length" :value="visibleNetworks" data-key="nwid" @row-click="(e) => openNetwork(e.data)" row-hover style="cursor: pointer">
         <Column field="name" :header="t('Name')">
           <template #body="{ data }">
             <span style="font-weight: 550">{{ data.name || t('(unnamed)') }}</span>
           </template>
+        </Column>
+        <Column field="organization" :header="t('Organization')">
+          <template #body="{ data }">{{ data.organization ?? t('Without organization') }}</template>
         </Column>
         <Column field="nwid" :header="t('Network ID')">
           <template #body="{ data }">
@@ -128,6 +165,7 @@ function openNetwork(network: NetworkSummary) {
         <Column header="" style="width: 50px">
           <template #body="{ data }">
             <Button
+              v-if="data.organization === undefined"
               icon="pi pi-trash"
               severity="danger"
               text

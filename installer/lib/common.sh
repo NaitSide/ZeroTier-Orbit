@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 
-NAIT_ZTR_INSTALLER_VERSION="0.1.2"
+NAIT_ZTR_INSTALLER_VERSION="0.1.5"
 NAIT_ZTR_DEFAULT_NETWORK_NAME="ztr_net"
 NAIT_ZTR_DEFAULT_NETWORK_CIDR="10.77.77.0/24"
 NAIT_ZTR_DEFAULT_CORE_IP="10.77.77.1"
@@ -13,7 +13,7 @@ NAIT_ZTR_MOONS_DIR="/var/lib/zerotier-one/moons.d"
 NAIT_ZTR_MOON_PORT="9993"
 NAIT_ZTR_LOG_DIR="/var/log/naitlab"
 NAIT_ZTR_LOG_FILE="${NAIT_ZTR_LOG_DIR}/ztr-installer.log"
-NAIT_ZTPANEL_VERSION="0.1.2"
+NAIT_ZTPANEL_VERSION="0.1.5"
 NAIT_ZTPANEL_CONTAINER_NAME="orbit_box"
 NAIT_ZTPANEL_CONTAINER_DIR="/opt/naitlab/orbit_box"
 NAIT_ZTPANEL_IMAGE="naitlab/orbit:${NAIT_ZTPANEL_VERSION}"
@@ -171,12 +171,11 @@ run_sudo() {
   if [[ "${EUID}" -eq 0 ]]; then
     write_log "INFO" "Выполнение от root: $*"
     "$@"
-    return
+  else
+    require_sudo
+    write_log "INFO" "Выполнение через обычный sudo: $*"
+    sudo "$@"
   fi
-
-  require_sudo
-  write_log "INFO" "Выполнение через обычный sudo: $*"
-  sudo "$@"
 }
 
 run_sudo_quiet() {

@@ -24,7 +24,10 @@ export function switchLanguage() {
 
 const ru: Record<string, string> = {
   "My networks": "Мои сети",
-  "Networks not assigned to any organization": "Сети без организации",
+  "Organization": "Организация",
+  "Without organization": "Без организации",
+  "No networks without an organization.": "Все сети привязаны к организациям.",
+  "Some networks could not be loaded.": "Не удалось загрузить часть сетей.",
   "Add network": "Добавить сеть",
   "No networks yet. Create one to get started.": "Сетей пока нет. Создайте первую сеть.",
   "Name": "Название",
@@ -103,6 +106,7 @@ const ru: Record<string, string> = {
   "Could not reach the ZeroTier controller": "Контроллер ZeroTier недоступен",
   "You can still finish setup and fix the connection afterwards.": "Можно завершить настройку и восстановить связь позже.",
   "Could not load organization": "Не удалось загрузить организацию",
+  "Retry": "Повторить",
   "Remove network": "Убрать сеть",
   "User": "Пользователь",
   "Member added": "Участник добавлен",

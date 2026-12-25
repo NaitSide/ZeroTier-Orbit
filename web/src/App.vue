@@ -22,7 +22,7 @@ const auth = useAuthStore()
     <router-view />
   </template>
   <AppShell v-else>
-    <router-view />
+    <router-view :key="route.name === 'organization' ? route.path : undefined" />
   </AppShell>
 </template>
 

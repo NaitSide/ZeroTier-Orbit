@@ -213,6 +213,101 @@ install_ztpanel_interactive() {
   install_ztpanel
 }
 
+ztpanel_inspect() {
+  run_sudo_quiet docker container inspect -f "$1" "${NAIT_ZTPANEL_CONTAINER_NAME}"
+}
+
+restore_ztpanel() {
+  local backup="$1" dir="${NAIT_ZTPANEL_CONTAINER_DIR}"
+  local compose="${dir}/docker-compose.yml"
+  log_warn "Возвращаю предыдущую версию Orbit. Резервная копия: ${backup}"
+  run_sudo docker compose -f "${compose}" stop ztpanel || return 1
+  run_sudo mv "${dir}/data" "${backup}/failed-data" || return 1
+  run_sudo cp -a "${backup}/data" "${dir}/data" || return 1
+  run_sudo install -m 0600 "${backup}/docker-compose.yml" "${compose}" || return 1
+  run_sudo docker compose -f "${compose}" up -d --pull never ztpanel || return 1
+  wait_for_ztpanel
+}
+
+update_ztpanel() (
+  set -euo pipefail
+  local dir="${NAIT_ZTPANEL_CONTAINER_DIR}" target="${NAIT_ZTPANEL_VERSION}"
+  local compose="${dir}/docker-compose.yml" current image_id old_image backup backup_image
+  local phase=prepare
+
+  [[ "$(ztpanel_inspect '{{index .Config.Labels "com.naitlab.component"}}')" == ztpanel ]] \
+    || die "Контейнер не принадлежит Orbit. Проверьте статус (пункт 4)."
+  current="$(ztpanel_inspect '{{index .Config.Labels "com.naitlab.version"}}')"
+  [[ "${current}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] \
+    || die "Не удалось определить версию Orbit. Проверьте статус (пункт 4)."
+  log_info "Установленная версия Orbit: ${current}. Версия в установщике: ${target}."
+  [[ "$(ztpanel_inspect '{{.State.Running}}')" == true ]] && ztpanel_local_only && ztpanel_healthy \
+    || die "Проверьте состояние Orbit и привязку порта через пункт 4."
+  if dpkg --compare-versions "${current}" eq "${target}"; then
+    log_info "Orbit ${current} работает. Обновление не требуется."
+    return 0
+  fi
+  if dpkg --compare-versions "${current}" gt "${target}"; then
+    log_warn "На сервере установлена более новая версия Orbit. Понижение отменено."
+    return 0
+  fi
+
+  docker_compose_available || die "Для обновления требуется Docker Compose v2."
+  old_image="naitlab/orbit:${current}"
+  image_id="$(ztpanel_inspect '{{.Image}}')"
+  [[ "$(ztpanel_inspect '{{index .Config.Labels "com.docker.compose.project.config_files"}}')" == "${compose}" \
+    && "$(ztpanel_inspect '{{range .Mounts}}{{if eq .Destination "/data"}}{{.Source}}{{end}}{{end}}')" == "${dir}/data" \
+    && "$(ztpanel_inspect '{{.Config.Image}}')" == "${old_image}" \
+    && "$(ztpanel_inspect '{{.Config.User}}')" == "$1" ]] \
+    || die "Пути, образ или пользователь контейнера отличаются от штатной установки. Проверьте пункт 4."
+  run_sudo_quiet test -f "${compose}" && run_sudo_quiet test -d "${dir}/data" \
+    || die "Не найдены конфигурация или данные Orbit."
+  run_sudo_quiet grep -Fxq "    image: ${old_image}" "${compose}" || die "Проверьте образ в ${compose}."
+  run_sudo_quiet grep -Fxq "      com.naitlab.version: \"${current}\"" "${compose}" || die "Проверьте версию в ${compose}."
+  [[ "$(run_sudo_quiet docker image inspect -f '{{.Id}}' "${old_image}")" == "${image_id}" ]] \
+    || die "Тег предыдущей версии не соответствует запущенному образу. Проверьте Docker."
+  echo "Панель временно остановится. Сохраню образ, конфигурацию и данные для отката в ${dir}/backups."
+  confirm "Обновить Orbit с ${current} до ${target}?" "N" || { log_info "Обновление отменено."; return 0; }
+
+  run_sudo mkdir -m 0700 "${dir}/.updating" || die "Проверьте, не идёт ли уже обновление Orbit."
+  finish_update() {
+    trap - EXIT INT TERM
+    case "${phase}" in
+      stopped) run_sudo docker start "${NAIT_ZTPANEL_CONTAINER_NAME}" || log_error "Запустите прежнюю панель вручную." ;;
+      replacing)
+        if restore_ztpanel "${backup}"; then
+          log_warn "Восстановлена версия ${current}."
+        else
+          log_error "Автоматический откат не завершён. Резервная копия: ${backup}, образ: ${backup_image}."
+        fi
+        ;;
+    esac
+    run_sudo rmdir "${dir}/.updating"
+  }
+  trap finish_update EXIT
+  trap 'exit 1' INT TERM
+  [[ "$(ztpanel_inspect '{{.Image}}')" == "${image_id}" ]] || die "Контейнер изменился. Откройте меню заново."
+  log_info "Собираю ${NAIT_ZTPANEL_IMAGE}. Текущая панель продолжает работать."
+  run_sudo docker build -t "${NAIT_ZTPANEL_IMAGE}" "$(cd "${REPO_ROOT}/.." && pwd)"
+  run_sudo install -d -m 0700 "${dir}/backups"
+  backup="$(run_sudo_quiet mktemp -d "${dir}/backups/${current}.XXXXXXXX")"
+  backup_image="naitlab/orbit:backup-${backup##*/}"
+  run_sudo docker image tag "${image_id}" "${backup_image}"
+  run_sudo cp -a "${compose}" "${backup}/docker-compose.yml"
+  log_info "Резервная копия: ${backup}. Образ для отката: ${backup_image}."
+  phase=stopped
+  run_sudo docker stop "${NAIT_ZTPANEL_CONTAINER_NAME}"
+  run_sudo cp -a "${dir}/data" "${backup}/data"
+  run_sudo sed -i -e "s|^    image: .*|    image: ${NAIT_ZTPANEL_IMAGE}|" \
+    -e "s|^      com.naitlab.version: .*|      com.naitlab.version: \"${target}\"|" "${compose}"
+  phase=replacing
+  run_sudo docker compose -f "${compose}" up -d --pull never ztpanel
+  wait_for_ztpanel && [[ "$(ztpanel_inspect '{{index .Config.Labels "com.naitlab.version"}}')" == "${target}" ]] \
+    || die "Обновлённая панель не прошла проверку."
+  phase=done
+  log_info "Orbit обновлена до ${target}. Откройте http://127.0.0.1:3000 через SSH-туннель."
+)
+
 install_ztpanel() (
   set -euo pipefail
   local build_dir listeners docker_plan panel_user
@@ -230,12 +325,8 @@ install_ztpanel() (
     die "Обнаружена прежняя панель ztpanel_box. Для теста используйте чистый VPS."
   fi
   if ztpanel_container_exists; then
-    if [[ "$(run_sudo_quiet docker inspect -f '{{index .Config.Labels "com.naitlab.component"}}' "${NAIT_ZTPANEL_CONTAINER_NAME}")" == ztpanel ]] \
-      && ztpanel_local_only && ztpanel_healthy; then
-      log_info "Orbit уже работает на http://127.0.0.1:3000."
-      return 0
-    fi
-    die "Проверьте существующий контейнер ${NAIT_ZTPANEL_CONTAINER_NAME} через пункт 4."
+    update_ztpanel "${panel_user}"
+    return 0
   fi
   run_sudo_quiet test ! -e "${dir}" || die "Каталог ${dir} уже существует. Проверьте его перед установкой."
   listeners="$(ss -H -ltn 'sport = :3000')"
