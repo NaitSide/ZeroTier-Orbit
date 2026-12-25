@@ -7,10 +7,14 @@
 На сервере с **Ubuntu 24.04 amd64** выполни в Bash:
 
 ```bash
-dir="$(mktemp -d "$HOME/orbit.XXXXXXXX")" &&
-curl -fL https://github.com/NaitSide/zerotier-orbit/archive/refs/heads/main.tar.gz -o "$dir/orbit.tar.gz" &&
-tar -xzf "$dir/orbit.tar.gz" -C "$dir" --strip-components=1 &&
-cd "$dir/installer" && bash ./install.sh
+cd ~ && curl -fL -o zerotier-orbit.tar.gz \
+  https://github.com/NaitSide/zerotier-orbit/archive/refs/heads/main.tar.gz \
+  && tar -tzf zerotier-orbit.tar.gz >/dev/null \
+  && rm -rf -- ./ZeroTier-Orbit \
+  && mkdir ZeroTier-Orbit \
+  && tar -xzf zerotier-orbit.tar.gz -C ZeroTier-Orbit --strip-components=1 \
+  && cd ./ZeroTier-Orbit/installer \
+  && bash ./install.sh
 ```
 
 | Что требуется | Пункт меню |
