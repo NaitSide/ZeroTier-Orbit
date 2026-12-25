@@ -15,6 +15,13 @@ const folders = {
   macOS: '/Library/Application Support/ZeroTier/One/moons.d/',
 }
 const platform = ref<keyof typeof folders>('Windows')
+
+function formatEndpoint(endpoint: string) {
+  const [host, port] = endpoint.split('/')
+  if (!host || !port) return endpoint
+  return host.includes(':') ? `[${host}]:${port}` : `${host}:${port}`
+}
+
 async function load() {
   loading.value = true
   failed.value = false
@@ -42,10 +49,10 @@ onMounted(load)
       <p v-else-if="failed" role="alert">{{ t('Could not load Moon data. Check the Orbit installation.') }}</p>
       <p v-else-if="!moons.length">{{ t('No Moon file available. On the controller, open installer → 3 → 1, then refresh this page.') }}</p>
       <section v-else v-for="moon in moons" :key="moon.id">
-        <small>Moon ID</small>
-        <CopyValue :value="moon.id" />
-        <small>{{ t('Moon address (IP/port)') }}</small>
-        <CopyValue :value="moon.endpoint" />
+        <div class="moon-details">
+          <CopyValue label="Moon ID" :value="moon.id" />
+          <CopyValue :label="t('Moon address (IP:port)')" :value="formatEndpoint(moon.endpoint)" />
+        </div>
         <Button as="a" icon="pi pi-download" :label="t('Download .moon')"
           :href="'data:application/octet-stream;base64,' + moon.file" :download="'000000' + moon.id + '.moon'" />
       </section>
@@ -72,5 +79,6 @@ onMounted(load)
 </template>
 
 <style scoped>
+.moon-details { display: grid; gap: 12px; margin-bottom: 12px }
 li { margin-block: 12px; line-height: 1.55 }
 </style>
