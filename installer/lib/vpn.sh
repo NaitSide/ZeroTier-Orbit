@@ -61,7 +61,7 @@ vpn_configure_dns() {
 vpn_edition_run() {
   local state replace=no
   preflight_common
-  log_info "VPN Edition — этап 1/4: Controller (пункт 1)."
+  log_info "VPN Edition — этап 1/4: Controller."
   if is_controller_host; then
     require_controller_host
     log_info "Controller уже установлен."
@@ -71,15 +71,15 @@ vpn_edition_run() {
       fi
     fi
   else
-    install_controller_interactive
+    install_controller_interactive optional
     require_controller_host
   fi
-  log_info "VPN Edition — этап 2/4: сеть (пункт 3)."
+  log_info "VPN Edition — этап 2/4: сеть."
   vpn_select_network
-  log_info "VPN Edition — этап 3/4: резервная Moon (пункт 7)."
+  log_info "VPN Edition — этап 3/4: резервная Moon."
   configure_moon_interactive
   run_sudo_quiet test -f "${NAIT_ZTR_MOON_CONFIG_FILE}" || die "Moon не создана."
-  log_info "VPN Edition — этап 4/4: шлюз (пункт 8)."
+  log_info "VPN Edition — этап 4/4: шлюз."
   state="$(gateway_backend status)"
   if [[ "$(jq -r '.configured' <<< "${state}")" == true ]]; then
     replace=yes

@@ -54,42 +54,26 @@ require_controller_host() {
 }
 
 install_controller_interactive() {
+  local mode="${1:?Требуется режим установки}"
   preflight_common
-  install_zerotier
-  ensure_zerotier_service
-
-  cat <<'EOF'
-
-План развёртывания:
-- ZeroTier One будет установлен и запущен.
-- На этом хосте будет включён self-hosted ZeroTier Controller.
-- Сеть сейчас не создаётся: используйте пункт 3 или Orbit.
-- Существующие сети и подключённые узлы не изменяются.
-
-EOF
+  echo "План установки: включить ZeroTier Controller на этом сервере."
+  if [[ "${mode}" == with-orbit ]]; then
+    echo "После запуска контроллера установщик развернёт Orbit."
+  fi
   confirm "Продолжить?" "N" || die "Отменено пользователем."
 
+  install_zerotier
+  ensure_zerotier_service
   enable_local_controller
 
-  if [[ "${1:-}" != controller-only ]] && confirm "Установить Orbit (веб-интерфейс)?" "Y"; then
+  if [[ "${mode}" == optional ]] && confirm "Установить Orbit?" "Y"; then
+    mode=with-orbit
+  fi
+  if [[ "${mode}" == with-orbit ]]; then
     install_ztpanel
-    cat <<'EOF'
-
-Следующий шаг:
-  Создайте сеть через Orbit или пункт 3 этого меню.
-
-EOF
+    echo "Создайте сеть в Orbit в разделе «Мои сети»."
   else
-    cat <<'EOF'
-
-ZeroTier Controller установлен.
-Orbit: не установлен.
-
-Следующий шаг:
-  3) Создать сеть ZeroTier
-  6) Установить Orbit
-
-EOF
+    echo "ZeroTier Controller установлен. Для установки Orbit выберите пункт 1."
   fi
 }
 
@@ -123,7 +107,7 @@ create_network_interactive() {
 - Адрес сети (CIDR): ${network_cidr}
 - Адрес для будущего шлюза: ${controller_ip} (зарезервирован)
 - Автоматический пул адресов: $(python3 -c 'import ipaddress,sys; print(ipaddress.IPv4Address(sys.argv[1])+1)' "${controller_ip}")–$(last_usable_ip_from_cidr "${network_cidr}")
-- Подключение текущего VPS и настройка шлюза: отдельно, пункт 8
+- Подключение текущего VPS и настройка шлюза: отдельно, пункт 3 → 2
 - Сеть: private
 
 EOF
@@ -155,7 +139,7 @@ create_network() {
 - Имя: ${network_name}
 - Адрес сети: ${network_cidr}
 - Зарезервированный адрес будущего шлюза: ${controller_ip}
-- Узел к сети пока не подключён. Для шлюза выберите пункт 8.
+- Узел к сети пока не подключён. Для шлюза выберите пункт 3 → 2.
 
 EOF
 }

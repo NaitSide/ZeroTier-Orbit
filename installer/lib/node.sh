@@ -11,37 +11,33 @@ install_client_interactive() {
 - Сервис zerotier-one: запущен
 - Локальный Node ID: $(get_zt_node_id_quiet)
 
-Следующий шаг:
-  4) Подключить узел к сети ZeroTier (CLI)
+Для подключения к сети выберите пункт 2 или выполните bash ./install.sh join-network.
 
 EOF
 }
 
 join_network_interactive() {
-  local network_id
-  local node_id
+  local network_id node_id
 
   preflight_common
-  is_zerotier_installed || die "ZeroTier не установлен. Сначала выберите пункт 2."
+  if ! is_zerotier_installed; then
+    [[ "${1:-}" == install-if-missing ]] || die "ZeroTier не установлен. Сначала выберите пункт 2."
+    install_zerotier
+  fi
   ensure_zerotier_service
 
   if is_controller_host; then
-    log_error "Это хост с ZeroTier Controller."
-    cat <<EOF
-
-Пункт 4 запускается на узле, который хотите подключить к сети.
-На этом Controller используйте пункт 5: Одобрить узел в сети ZeroTier (CLI).
-
-EOF
+    log_warn "Здесь работает ZeroTier Controller. Запустите установщик на клиенте и выберите пункт 2."
     return 0
   fi
 
   node_id="$(get_zt_node_id_quiet)"
   printf '\nNode ID текущего узла: %s\n' "${node_id}"
-  network_id="$(prompt_with_default "Network ID" "")"
-  while [[ ! "${network_id}" =~ ^[0-9a-fA-F]{16}$ ]]; do
+  while true; do
+    network_id="$(read_user_input "Network ID (Enter — пропустить): ")"
+    [[ -n "${network_id}" ]] || return 0
+    [[ "${network_id}" =~ ^[0-9a-fA-F]{16}$ ]] && break
     log_warn "Network ID должен состоять из 16 шестнадцатеричных символов."
-    network_id="$(prompt_with_default "Network ID" "")"
   done
 
   zt_join_network "${network_id}"
@@ -52,11 +48,7 @@ EOF
 - Network ID: ${network_id}
 - Node ID текущего узла: ${node_id}
 
-Для private-сети одобрите этот узел:
-- в Orbit на Controller; или
-- пунктом 5 на Controller.
-
-Оставьте это окно открытым и одобрите узел на Controller.
+Для частной сети одобрите узел в Orbit на вкладке «Участники».
 
 EOF
 
@@ -75,7 +67,7 @@ EOF
       cat <<EOF
 
 IP пока не назначен. Проверьте одобрение узла на Controller
-или повторно откройте пункт 9: Статус.
+или повторно откройте пункт 4 «Проверить статус».
 
 EOF
     fi

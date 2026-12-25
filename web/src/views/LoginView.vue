@@ -42,7 +42,7 @@ async function handleSubmit() {
   <div class="auth-wrap">
     <form class="auth-card" @submit.prevent="handleSubmit">
       <div class="auth-brand">
-        <i class="pi pi-sitemap" />
+        <img src="/favicon.svg" width="32" height="32" alt="" />
         <span>Orbit</span>
       </div>
       <p class="auth-subtitle">{{ t('Sign in to manage your ZeroTier network controller') }}</p>
@@ -92,9 +92,6 @@ async function handleSubmit() {
   font-weight: 650;
   font-size: 17px;
   margin-bottom: 4px;
-}
-.auth-brand i {
-  color: #2563eb;
 }
 
 .auth-subtitle {

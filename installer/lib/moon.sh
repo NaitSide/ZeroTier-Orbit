@@ -360,7 +360,7 @@ EOF
 - Endpoint: ${public_ip}:${NAIT_ZTR_MOON_PORT}/UDP
 - Файл для клиентов: ${export_file}
 
-На остальных устройствах установите клиент ZeroTier и выберите пункт 7.
+На остальных устройствах установите клиент ZeroTier и выберите пункт 3 → 1.
 Если у VPS есть внешний firewall, разрешите ${NAIT_ZTR_MOON_PORT}/udp.
 
 EOF

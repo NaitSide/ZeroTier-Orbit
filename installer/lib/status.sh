@@ -99,7 +99,7 @@ status_print_processed_ztr_block() {
   local missing_network_text="Сеть ZeroTier: не подключена"
 
   if [[ "${inferred_role}" == "ZeroTier Controller" ]]; then
-    missing_network_text="Узел не подключён к сети ZeroTier. Созданные сети смотрите в Orbit; для шлюза используйте пункт 8."
+    missing_network_text="Узел не подключён к сети ZeroTier. Созданные сети смотрите в Orbit; для шлюза используйте пункт 3 → 2."
   fi
 
   if ! is_zerotier_installed; then

@@ -5,9 +5,9 @@ import type * as Preset from '@docusaurus/preset-classic';
 // This runs in Node.js - Don't use client-side code here (browser APIs, JSX...)
 
 const config: Config = {
-  title: 'ztpanel',
+  title: 'Orbit',
   tagline: 'A lightweight web UI for a self-hosted ZeroTier controller',
-  favicon: 'img/favicon.ico',
+  favicon: 'img/logo.svg',
 
   // Future flags, see https://docusaurus.io/docs/api/docusaurus-config#future
   future: {
@@ -54,15 +54,14 @@ const config: Config = {
   ],
 
   themeConfig: {
-    // Replace with your project's social card
-    image: 'img/docusaurus-social-card.jpg',
+    image: 'img/orbit-card.svg',
     colorMode: {
       respectPrefersColorScheme: true,
     },
     navbar: {
-      title: 'ztpanel',
+      title: 'Orbit',
       logo: {
-        alt: 'ztpanel logo',
+        alt: 'Orbit',
         src: 'img/logo.svg',
       },
       items: [

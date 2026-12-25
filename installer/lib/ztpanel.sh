@@ -235,7 +235,7 @@ install_ztpanel() (
       log_info "Orbit уже работает на http://127.0.0.1:3000."
       return 0
     fi
-    die "Проверьте существующий контейнер ${NAIT_ZTPANEL_CONTAINER_NAME} через пункт 9."
+    die "Проверьте существующий контейнер ${NAIT_ZTPANEL_CONTAINER_NAME} через пункт 4."
   fi
   run_sudo_quiet test ! -e "${dir}" || die "Каталог ${dir} уже существует. Проверьте его перед установкой."
   listeners="$(ss -H -ltn 'sport = :3000')"
@@ -247,7 +247,7 @@ install_ztpanel() (
   cat <<EOF
 
 План установки Orbit ${NAIT_ZTPANEL_VERSION}:
-- ZeroTier One, Controller и Moon работают на хосте.
+- ZeroTier One и Controller работают на хосте.
 - Docker: ${docker_plan}. Требуется Compose v2.
 - Контейнер: ${NAIT_ZTPANEL_CONTAINER_NAME}, каталог: ${dir}
 - Доступ через SSH-туннель к http://127.0.0.1:3000

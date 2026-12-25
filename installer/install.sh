@@ -28,7 +28,7 @@ source "${REPO_ROOT}/lib/vpn.sh"
 
 print_help() {
   cat <<'EOF'
-Nait_ZTR_Installer
+Orbit
 
 Использование:
   ./install.sh
@@ -53,49 +53,89 @@ Nait_ZTR_Installer
   ztpanel-install  Установить Orbit на локальном Controller.
   moon             Создать Moon на Controller или подключить её на узле.
   gateway          Настроить, проверить или отключить IPv4-шлюз ZeroTier.
-  vpn-edition      Последовательно выполнить пункты 1 → 3 → 7 → 8.
+  vpn-edition      Настроить контроллер, сеть, Moon, шлюз и DNS.
 EOF
 }
 
-show_menu() {
-  cat <<EOF
+advanced_menu() {
+  local choice
+  while true; do
+    cat <<'EOF'
 
-========================================
-Orbit v${NAIT_ZTR_INSTALLER_VERSION} (MVP)
-========================================
+Дополнительные настройки
 
-1) Установить контроллер ZeroTier и Orbit (панель по выбору)
-2) Установить клиент ZeroTier
-3) Мастер создания сети ZeroTier (CLI)
-4) Подключить узел к сети ZeroTier (CLI)
-5) Одобрить узел в сети ZeroTier (CLI)
-6) Установить Orbit (в контейнере)
-7) Резервная Moon: создать на Controller / подключить на клиенте
-8) Настроить этот узел как шлюз в интернет
-9) Статус
-10) VPN Edition — полная настройка (1 → 3 → 7 → 8)
-11) Выход
-12) Установить только контроллер ZeroTier
+1) Настроить Moon на контроллере или клиенте
+2) Настроить этот сервер как шлюз в интернет
+3) VPN Edition — настроить VPN с нуля
+
+0) Назад
 
 EOF
+    choice="$(read_user_input "Выберите пункт [0-3]: ")"
+    case "${choice}" in
+      1) configure_moon_interactive ;;
+      2) configure_gateway_interactive ;;
+      3) vpn_edition_interactive ;;
+      0) return 0 ;;
+      *) log_warn "Неизвестный пункт меню: ${choice}" ;;
+    esac
+  done
 }
 
 interactive_menu() {
+  local choice controller_action client_action controller_found
   while true; do
-    show_menu
-    choice="$(read_user_input "Выберите пункт [1-12]: ")"
+    controller_found=no
+    controller_action="Установить 'ZeroTier Controller' + Orbit"
+    client_action="Установить 'ZeroTier Client' для подключения к существующей сети"
+    if is_zerotier_installed; then
+      client_action="Подключить этот узел к сети ZeroTier"
+      if is_controller_host; then
+        controller_found=yes
+        client_action="Как подключить устройство к сети ZeroTier"
+        controller_action="Установить Orbit для существующего контроллера ZeroTier"
+        if ztpanel_container_exists; then
+          controller_action="Проверить установку Orbit"
+        fi
+      fi
+    fi
+
+    cat <<EOF
+
+Orbit v${NAIT_ZTR_INSTALLER_VERSION}
+
+1) ${controller_action}
+2) ${client_action}
+
+3) Дополнительные настройки
+4) Проверить статус
+
+0) Выход
+
+EOF
+    choice="$(read_user_input "Выберите пункт [0-4]: ")"
     case "${choice}" in
-      1) install_controller_interactive ;;
-      2) install_client_interactive ;;
-      3) create_network_interactive ;;
-      4) join_network_interactive ;;
-      5) authorize_node_interactive ;;
+      1)
+        if [[ "${controller_found}" == yes ]]; then
+          install_ztpanel_interactive
+        else
+          install_controller_interactive with-orbit
+        fi
+        ;;
+      2)
+        if [[ "${controller_found}" == yes ]]; then
+          echo "На устройстве, которое хотите подключить, запустите установщик и выберите пункт 2."
+          echo "Введите Network ID из Orbit, затем одобрите устройство в разделе «Участники»."
+        else
+          join_network_interactive install-if-missing
+        fi
+        ;;
+      3) advanced_menu ;;
+      4) show_status ;;
+      0|11) return 0 ;;
+      # Совместимость с прежними номерами сценариев установки.
       6) install_ztpanel_interactive ;;
-      7) configure_moon_interactive ;;
-      8) configure_gateway_interactive ;;
-      9) show_status ;;
       10) vpn_edition_interactive ;;
-      11) log_info "Выход."; return 0 ;;
       12) install_controller_interactive controller-only ;;
       *) log_warn "Неизвестный пункт меню: ${choice}" ;;
     esac
@@ -115,7 +155,7 @@ dispatch() {
         print_help
         die "Команда controller не принимает аргументы."
       fi
-      install_controller_interactive
+      install_controller_interactive optional
       ;;
     client)
       shift
