@@ -208,14 +208,14 @@ function confirmDeleteNetwork() {
         </TabPanels>
       </Tabs>
       <Dialog v-model:visible="invite" modal :header="t('Add member')" style="width: min(460px, 94vw)">
-        <p>{{ t('Choose Join Network in ZeroTier on the device and enter this network ID.') }}</p>
+        <p>{{ t('In ZeroTier on your device, select Join Network and enter the network ID:') }}</p>
         <CopyValue :value="id" />
-        <p>{{ t('Approve the request in Members, or authorize a trusted device now by its Node ID.') }}</p>
+        <p>{{ t('Then approve the request in the Members tab.') }}</p>
         <div class="zp-field">
-          <label for="node">Node ID · {{ t('10 hexadecimal characters') }}</label>
+          <label for="node">{{ t('Or grant access directly by Node ID') }}</label>
           <InputText id="node" v-model.trim="address" placeholder="a1b2c3d4e5" />
         </div>
-        <Button :label="t('Authorize device')" :disabled="!/^[a-f0-9]{10}$/i.test(address)" :loading="adding" @click="addMember" />
+        <Button :label="t('Allow access')" :disabled="!/^[a-f0-9]{10}$/i.test(address)" :loading="adding" @click="addMember" />
       </Dialog>
     </template>
   </div>
