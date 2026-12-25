@@ -196,6 +196,7 @@ services:
       ZTPANEL_DATA_DIR: /data
     volumes:
       - ./data:/data
+      - ./moon-public:/orbit-moons:ro
       - type: bind
         source: /var/lib/zerotier-one/authtoken.secret
         target: /authtoken.secret
@@ -295,12 +296,17 @@ update_ztpanel() (
   run_sudo docker image tag "${image_id}" "${backup_image}"
   run_sudo cp -a "${compose}" "${backup}/docker-compose.yml"
   log_info "Резервная копия: ${backup}. Образ для отката: ${backup_image}."
+  sync_orbit_moon
   phase=stopped
   run_sudo docker stop "${NAIT_ZTPANEL_CONTAINER_NAME}"
   run_sudo cp -a "${dir}/data" "${backup}/data"
+  phase=replacing
   run_sudo sed -i -e "s|^    image: .*|    image: ${NAIT_ZTPANEL_IMAGE}|" \
     -e "s|^      com.naitlab.version: .*|      com.naitlab.version: \"${target}\"|" "${compose}"
-  phase=replacing
+  if ! run_sudo_quiet grep -Fqx '      - ./moon-public:/orbit-moons:ro' "$compose"; then
+    run_sudo sed -i '/^      - \.\/data:\/data$/a\      - ./moon-public:/orbit-moons:ro' "$compose"
+    run_sudo_quiet grep -Fqx '      - ./moon-public:/orbit-moons:ro' "$compose" || die "Не удалось подключить каталог Moon."
+  fi
   run_sudo docker compose -f "${compose}" up -d --pull never ztpanel
   wait_for_ztpanel && [[ "$(ztpanel_inspect '{{index .Config.Labels "com.naitlab.version"}}')" == "${target}" ]] \
     || die "Обновлённая панель не прошла проверку."
@@ -354,6 +360,7 @@ EOF
   run_sudo docker build -t "${NAIT_ZTPANEL_IMAGE}" "$(cd "${REPO_ROOT}/.." && pwd)"
   run_sudo install -d -m 0700 "${dir}"
   run_sudo install -d -m 0700 -o "${panel_user%:*}" -g "${panel_user#*:}" "${dir}/data"
+  sync_orbit_moon
   run_sudo install -m 0600 "${build_dir}/docker-compose.yml" "${compose}"
   run_sudo docker compose -f "${compose}" up -d || die "Ошибка запуска. Проверьте конфигурацию ${compose}."
   if ! wait_for_ztpanel; then

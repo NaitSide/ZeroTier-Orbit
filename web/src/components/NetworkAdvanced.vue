@@ -8,8 +8,7 @@ defineProps<{ network: Record<string, any> }>()
 <template>
   <Panel :header="t('Advanced: raw controller data')" toggleable collapsed>
     <p class="zp-page-subtitle" style="margin-top: 0">
-      Everything the ZeroTier controller knows about this network, unfiltered. You shouldn't need this
-      for day-to-day use -- it's here for debugging.
+      {{ t('Raw data for troubleshooting. May contain secrets.') }}
     </p>
     <pre class="raw-json">{{ JSON.stringify(network, null, 2) }}</pre>
   </Panel>

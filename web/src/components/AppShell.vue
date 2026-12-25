@@ -113,6 +113,9 @@ async function createOrganization() {
         <router-link to="/users" class="nav-link">
           <i class="pi pi-users" /><span>{{ t('Panel users') }}</span>
         </router-link>
+        <router-link to="/moons" class="nav-link">
+          <i class="pi pi-moon" /> {{ t('Moons and planets') }}
+        </router-link>
         <router-link to="/activity" class="nav-link">
           <i class="pi pi-history" /><span>{{ t('Activity') }}</span>
         </router-link>
@@ -283,17 +286,22 @@ async function createOrganization() {
   align-items: center;
   justify-content: center;
 }
+.nav-add,
+.nav-link {
+  border: 1px solid transparent;
+  background-clip: padding-box;
+}
 .nav-add:hover {
   color: #e2e8f0;
-  background: rgba(255, 255, 255, 0.08);
+  background-color: rgba(255, 255, 255, 0.08);
 }
 
 .nav-link {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 11px 8px;
-  border-radius: 7px;
+  padding: 10px 7px;
+  border-radius: 8px;
   color: #cbd5e1;
   text-decoration: none;
   font-size: 14.5px;
@@ -306,11 +314,11 @@ async function createOrganization() {
   text-align: center;
 }
 .nav-link:hover {
-  background: rgba(255, 255, 255, 0.06);
+  background-color: rgba(255, 255, 255, 0.06);
   color: #ffffff;
 }
 .nav-link.router-link-exact-active {
-  background: rgba(255, 255, 255, 0.1);
+  background-color: rgba(255, 255, 255, 0.1);
   color: #ffffff;
 }
 
@@ -349,7 +357,7 @@ async function createOrganization() {
   white-space: nowrap;
 }
 .user-button:hover {
-  background: rgba(255, 255, 255, 0.06);
+  background-color: rgba(255, 255, 255, 0.06);
 }
 
 .content {

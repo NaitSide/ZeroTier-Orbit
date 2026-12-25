@@ -91,7 +91,7 @@ async function createNetwork() {
     if (requests.signal.aborted) return
     createNetOpen.value = false
     newNetName.value = ''
-    await load()
+    openNetwork(net)
     toast.add({ severity: 'success', summary: t('Network created'), life: 3000 })
   } catch (err) {
     if (!requests.signal.aborted) toast.add({ severity: 'error', summary: t('Could not create network'), detail: errorMessage(err), life: 5000 })

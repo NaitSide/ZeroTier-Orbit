@@ -68,6 +68,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/me", s.requireAuth(s.handleMe))
 	s.mux.HandleFunc("POST /api/me/password", s.requireAuth(s.handleChangeOwnPassword))
 
+	s.mux.HandleFunc("GET /api/moons", s.requireAuth(s.handleMoons))
 	s.mux.HandleFunc("GET /api/status", s.requireAuth(s.handleStatus))
 	s.mux.HandleFunc("GET /api/activity", s.requireAuth(s.handleActivity))
 

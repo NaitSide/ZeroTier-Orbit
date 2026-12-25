@@ -5,6 +5,10 @@ import { useRouter } from 'vue-router'
 import { useToast } from 'primevue/usetoast'
 import { useConfirm } from 'primevue/useconfirm'
 import { api, errorMessage } from '../api/client'
+import Panel from 'primevue/panel'
+import Dialog from 'primevue/dialog'
+import CopyValue from '../components/CopyValue.vue'
+import SubnetSettings from '../components/SubnetSettings.vue'
 import Tabs from 'primevue/tabs'
 import TabList from 'primevue/tablist'
 import Tab from 'primevue/tab'
@@ -31,6 +35,28 @@ const loading = ref(true)
 const savingName = ref(false)
 const editingName = ref(false)
 const nameDraft = ref('')
+
+const tab = ref('overview')
+const invite = ref(false)
+const address = ref('')
+const adding = ref(false)
+const members = ref<InstanceType<typeof NetworkMembers>>()
+
+async function addMember() {
+  const node = address.value.trim().toLowerCase()
+  if (!/^[a-f0-9]{10}$/.test(node) || adding.value) return
+  adding.value = true
+  try {
+    await api.patch(`/networks/${props.id}/members/${node}`, { authorized: true })
+    invite.value = false
+    await members.value?.reload()
+    toast.add({ severity: 'success', summary: t('Device authorized'), life: 2500 })
+  } catch (err) {
+    toast.add({ severity: 'error', summary: errorMessage(err), life: 5000 })
+  } finally {
+    adding.value = false
+  }
+}
 
 async function load() {
   loading.value = true
@@ -122,17 +148,19 @@ function confirmDeleteNetwork() {
         </div>
         <div class="zp-actions">
           <Tag :severity="network.private ? 'info' : 'warn'" :value="network.private ? t('Private') : t('Public')" />
-          <Button :label="t('Delete network')" icon="pi pi-trash" severity="danger" outlined @click="confirmDeleteNetwork" />
         </div>
       </div>
 
-      <Tabs value="overview">
-        <TabList>
-          <Tab value="overview">{{ t('Overview') }}</Tab>
-          <Tab value="members">{{ t('Members') }}</Tab>
-          <Tab value="settings">{{ t('Settings') }}</Tab>
-          <Tab value="advanced">{{ t('Advanced') }}</Tab>
-        </TabList>
+      <Tabs v-model:value="tab">
+        <div class="zp-row-between">
+          <TabList style="min-width: 0; flex: 1 1 460px" scrollable>
+            <Tab value="overview">{{ t('Overview') }}</Tab>
+            <Tab value="members">{{ t('Members') }}</Tab>
+            <Tab value="settings">{{ t('Subnet settings') }}</Tab>
+            <Tab value="advanced">{{ t('Advanced') }}</Tab>
+          </TabList>
+          <Button v-if="tab === 'members'" icon="pi pi-plus" :label="t('Add member')" @click="address = ''; invite = true" />
+        </div>
         <TabPanels>
           <TabPanel value="overview">
             <div class="zp-card">
@@ -146,7 +174,23 @@ function confirmDeleteNetwork() {
             </div>
 
             <div class="zp-card">
-              <p class="zp-card-title">{{ t('Network parameters') }}</p>
+              <p class="zp-card-title">{{ t('Network activity') }}</p>
+              <p class="zp-page-subtitle"><i class="pi pi-chart-line" /> {{ t('Activity history is not available yet.') }}</p>
+            </div>
+            <Button v-if="!network.ipAssignmentPools?.length" :label="t('Set up a subnet')" icon="pi pi-arrow-right" @click="tab = 'settings'" />
+          </TabPanel>
+
+          <TabPanel value="members">
+            <NetworkMembers ref="members" :network-id="id" :controller-address="controllerAddress" />
+          </TabPanel>
+
+          <TabPanel value="settings">
+            <SubnetSettings :network="network" :network-id="id" @updated="network = $event" @manual="tab = 'advanced'" />
+          </TabPanel>
+
+          <TabPanel value="advanced">
+            <NetworkSettings :network-id="id" :network="network" @updated="load" />
+            <Panel :header="t('Network parameters')" toggleable collapsed>
               <div class="zp-field">
                 <label>MTU</label>
                 <InputNumber :model-value="network.mtu" :use-grouping="false" fluid @update:model-value="(v) => patch({ mtu: v })" />
@@ -155,22 +199,24 @@ function confirmDeleteNetwork() {
                 <label>{{ t('Multicast recipient limit') }}</label>
                 <InputNumber :model-value="network.multicastLimit" :use-grouping="false" fluid @update:model-value="(v) => patch({ multicastLimit: v })" />
               </div>
-            </div>
-          </TabPanel>
-
-          <TabPanel value="members">
-            <NetworkMembers :network-id="id" :controller-address="controllerAddress" />
-          </TabPanel>
-
-          <TabPanel value="settings">
-            <NetworkSettings :network-id="id" :network="network" @updated="load" />
-          </TabPanel>
-
-          <TabPanel value="advanced">
+            </Panel>
             <NetworkAdvanced :network="network" />
+            <Panel :header="t('Danger zone')" toggleable collapsed>
+              <Button :label="t('Delete network')" icon="pi pi-trash" severity="danger" outlined @click="confirmDeleteNetwork" />
+            </Panel>
           </TabPanel>
         </TabPanels>
       </Tabs>
+      <Dialog v-model:visible="invite" modal :header="t('Add member')" style="width: min(460px, 94vw)">
+        <p>{{ t('Choose Join Network in ZeroTier on the device and enter this network ID.') }}</p>
+        <CopyValue :value="id" />
+        <p>{{ t('Approve the request in Members, or authorize a trusted device now by its Node ID.') }}</p>
+        <div class="zp-field">
+          <label for="node">Node ID · {{ t('10 hexadecimal characters') }}</label>
+          <InputText id="node" v-model.trim="address" placeholder="a1b2c3d4e5" />
+        </div>
+        <Button :label="t('Authorize device')" :disabled="!/^[a-f0-9]{10}$/i.test(address)" :loading="adding" @click="addMember" />
+      </Dialog>
     </template>
   </div>
 </template>

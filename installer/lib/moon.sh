@@ -208,6 +208,33 @@ controller_moon_endpoint() {
   run_sudo_quiet jq -r '.roots[0].stableEndpoints[0] // empty' "${NAIT_ZTR_MOON_CONFIG_FILE}" 2>/dev/null
 }
 
+# Export only the signed client file and its public endpoint, never moon.json.
+sync_orbit_moon() (
+  set -euo pipefail
+  local dir="${NAIT_ZTPANEL_CONTAINER_DIR}/moon-public" id endpoint file tmp
+  run_sudo install -d -m 0755 "$dir"
+  if ! run_sudo_quiet test -f "$NAIT_ZTR_MOON_CONFIG_FILE"; then
+    run_sudo_quiet rm -f -- "$dir/current.json"
+    return 0
+  fi
+  id="$(controller_moon_id)"
+  moon_id_is_valid "$id" || die "Некорректный ID Moon."
+  endpoint="$(controller_moon_endpoint)"
+  file="$NAIT_ZTR_MOON_CONFIG_DIR/$(moon_public_filename "$id")"
+  if ! run_sudo_quiet test -f "$file" || run_sudo_quiet test -L "$file"; then
+    run_sudo_quiet rm -f -- "$dir/current.json"
+    log_warn "Нет публичного файла Moon для Orbit."
+    return 0
+  fi
+  tmp="$(run_sudo_quiet mktemp "$dir/.export.XXXXXXXX")"
+  trap 'run_sudo_quiet rm -f -- "$tmp"' EXIT
+  run_sudo_quiet base64 -w0 "$file" \
+    | jq -Rs --arg id "${id,,}" --arg endpoint "$endpoint" '{id:$id,endpoint:$endpoint,file:.}' \
+    | run_sudo_quiet tee "$tmp" >/dev/null
+  run_sudo chmod 0644 "$tmp"
+  run_sudo mv -f -- "$tmp" "$dir/current.json"
+)
+
 offer_moon_download() {
   local moon_id="${1:?Moon ID обязателен}" endpoint="${2:-}" public_ip result
   confirm "Выдать временную ссылку на скачивание Moon на 5 минут?" "N" || return 0
@@ -461,6 +488,9 @@ configure_moon_interactive() {
   if is_controller_host; then
     log_info "Режим Controller: создание резервной Moon."
     create_controller_moon_interactive
+    if run_sudo_quiet test -d "${NAIT_ZTPANEL_CONTAINER_DIR}/moon-public"; then
+      sync_orbit_moon
+    fi
   else
     log_info "Режим клиента: подключение резервной Moon."
     connect_moon_interactive

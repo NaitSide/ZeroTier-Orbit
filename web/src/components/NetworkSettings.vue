@@ -122,14 +122,14 @@ function removeAuthToken(token: string) {
 </script>
 
 <template>
-  <Accordion :value="['routes']" multiple>
+  <Accordion multiple>
     <AccordionPanel value="routes">
       <AccordionHeader>{{ t('Routes') }}</AccordionHeader>
       <AccordionContent>
         <DataTable :value="network.routes || []" size="small">
           <Column field="target" :header="t('Target')" />
           <Column field="via" :header="t('Gateway')">
-            <template #body="{ data }">{{ data.via || '(this network)' }}</template>
+            <template #body="{ data }">{{ data.via || t('(this network)') }}</template>
           </Column>
           <Column header="" style="width: 44px">
             <template #body="{ data }">
@@ -224,7 +224,7 @@ function removeAuthToken(token: string) {
       <AccordionHeader>{{ t('Auth tokens') }}</AccordionHeader>
       <AccordionContent>
         <p class="zp-page-subtitle" style="margin-top: 0">
-          Tokens that let a device join this network without manual authorization.
+          {{ t('A token lets a device join without manual approval. Keep it private.') }}
         </p>
         <DataTable :value="validAuthTokens.map((t: string) => ({ token: t }))" size="small">
           <Column field="token" :header="t('Token')">

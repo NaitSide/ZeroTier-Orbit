@@ -4,7 +4,6 @@ import { onMounted, ref } from 'vue'
 import type { Organization } from '../stores/orgs'
 import { useRouter } from 'vue-router'
 import { useToast } from 'primevue/usetoast'
-import { useConfirm } from 'primevue/useconfirm'
 import { api, errorMessage } from '../api/client'
 import DataTable from 'primevue/datatable'
 import Column from 'primevue/column'
@@ -25,7 +24,6 @@ interface NetworkSummary {
 
 const router = useRouter()
 const toast = useToast()
-const confirm = useConfirm()
 
 const networks = ref<NetworkSummary[]>([])
 const incomplete = ref(false)
@@ -72,35 +70,17 @@ onMounted(loadNetworks)
 async function createNetwork() {
   creating.value = true
   try {
-    await api.post('/networks', { name: newNetworkName.value || t('New network') })
+    const { data: net } = await api.post('/networks', { name: newNetworkName.value || t('New network') })
     createDialogOpen.value = false
     newNetworkName.value = ''
-    await loadNetworks()
+    if (net?.nwid) openNetwork(net)
+    else await loadNetworks()
     toast.add({ severity: 'success', summary: t('Network created'), life: 3000 })
   } catch (err) {
     toast.add({ severity: 'error', summary: t('Could not create network'), detail: errorMessage(err), life: 5000 })
   } finally {
     creating.value = false
   }
-}
-
-function confirmDelete(network: NetworkSummary) {
-  confirm.require({
-    message: `${t('Delete network permanently?')} ${network.nwid}`,
-    header: t('Delete network'),
-    icon: 'pi pi-exclamation-triangle',
-    acceptProps: { severity: 'danger', label: t('Delete') },
-    rejectProps: { severity: 'secondary', outlined: true, label: t('Cancel') },
-    accept: async () => {
-      try {
-        await api.delete(`/networks/${network.nwid}`)
-        await loadNetworks()
-        toast.add({ severity: 'success', summary: t('Network deleted'), life: 3000 })
-      } catch (err) {
-        toast.add({ severity: 'error', summary: t('Could not delete network'), detail: errorMessage(err), life: 5000 })
-      }
-    },
-  })
 }
 
 function openNetwork(network: NetworkSummary) {
@@ -152,19 +132,6 @@ function openNetwork(network: NetworkSummary) {
           </template>
         </Column>
         <Column field="memberCount" :header="t('Members')" />
-        <Column header="" style="width: 50px">
-          <template #body="{ data }">
-            <Button
-              v-if="data.organization === undefined"
-              icon="pi pi-trash"
-              severity="danger"
-              text
-              rounded
-              :aria-label="t('Delete network')"
-              @click.stop="confirmDelete(data)"
-            />
-          </template>
-        </Column>
       </DataTable>
     </div>
 

@@ -173,6 +173,10 @@ body {
 /* Every tap target stays at the 44px minimum on touch, even where a
    component's default is visually smaller (e.g. PrimeVue's small
    row-action buttons). */
+.p-checkbox {
+  align-items: center;
+  flex-shrink: 0;
+}
 .p-button,
 .p-checkbox,
 .p-datatable-tbody > tr > td .p-button {
