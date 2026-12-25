@@ -42,7 +42,7 @@ func (f *fakeController) start(t *testing.T) *httptest.Server {
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("GET /status", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]any{"online": true})
+		writeJSON(w, http.StatusOK, map[string]any{"online": true, "address": "abc123def0"})
 	})
 
 	mux.HandleFunc("GET /controller/network", func(w http.ResponseWriter, r *http.Request) {
@@ -62,7 +62,7 @@ func (f *fakeController) start(t *testing.T) *httptest.Server {
 
 		f.mu.Lock()
 		defer f.mu.Unlock()
-		if id == "______" {
+		if id == "abc123def0______" {
 			f.nextID++
 			id = "testnw" + itoa(f.nextID)
 		}

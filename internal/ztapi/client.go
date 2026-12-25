@@ -11,6 +11,7 @@ package ztapi
 
 import (
 	"bytes"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -119,7 +120,20 @@ func (c *Client) GetNetwork(id string) (map[string]any, error) {
 	return out, err
 }
 
-// UpsertNetwork creates a network (id == "______") or updates one,
+// CreateNetwork lets the local controller allocate the low 24 bits.
+func (c *Client) CreateNetwork(name string) (map[string]any, error) {
+	status, err := c.Status()
+	if err != nil {
+		return nil, fmt.Errorf("reading controller status: %w", err)
+	}
+	address, _ := status["address"].(string)
+	if _, err := hex.DecodeString(address); len(address) != 10 || err != nil {
+		return nil, fmt.Errorf("invalid ZeroTier controller address")
+	}
+	return c.UpsertNetwork(address+"______", map[string]any{"name": name})
+}
+
+// UpsertNetwork creates a network (controller address + six underscores) or updates one,
 // merging the given fields. The controller computes the rest.
 func (c *Client) UpsertNetwork(id string, fields map[string]any) (map[string]any, error) {
 	var out map[string]any

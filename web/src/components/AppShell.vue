@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { onMounted, ref, watch } from 'vue'
+import { language, switchLanguage, t } from '../i18n'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
 import { useOrgsStore } from '../stores/orgs'
@@ -26,10 +27,10 @@ watch(
   },
 )
 
-const userMenuItems = [
-  { label: 'Account', icon: 'pi pi-user', command: () => router.push({ name: 'account' }) },
-  { label: 'Log out', icon: 'pi pi-sign-out', command: () => handleLogout() },
-]
+const userMenuItems = computed(() => [
+  { label: t('Account'), icon: 'pi pi-user', command: () => router.push({ name: 'account' }) },
+  { label: t('Log out'), icon: 'pi pi-sign-out', command: () => handleLogout() },
+])
 
 async function handleLogout() {
   await auth.logout()
@@ -61,11 +62,11 @@ async function createOrganization() {
 <template>
   <div class="shell">
     <header class="mobile-bar">
-      <button class="icon-btn" type="button" aria-label="Open menu" @click="sidebarOpen = true">
+      <button class="icon-btn" type="button" :aria-label="t('Open menu')" @click="sidebarOpen = true">
         <i class="pi pi-bars" />
       </button>
       <router-link to="/" class="brand-mobile">
-        <i class="pi pi-sitemap" /><span>ztpanel</span>
+        <i class="pi pi-sitemap" /><span>Orbit</span>
       </router-link>
     </header>
 
@@ -75,24 +76,24 @@ async function createOrganization() {
       <div class="sidebar-top">
         <router-link to="/" class="brand">
           <i class="pi pi-sitemap" />
-          <span>ztpanel</span>
+          <span>Orbit</span>
         </router-link>
-        <button class="icon-btn close-btn" type="button" aria-label="Close menu" @click="sidebarOpen = false">
+        <button class="icon-btn close-btn" type="button" :aria-label="t('Close menu')" @click="sidebarOpen = false">
           <i class="pi pi-times" />
         </button>
       </div>
 
       <nav class="nav-section">
-        <p class="nav-label">General</p>
+        <p class="nav-label">{{ t('General') }}</p>
         <router-link to="/" class="nav-link">
-          <i class="pi pi-home" /><span>My networks</span>
+          <i class="pi pi-home" /><span>{{ t('My networks') }}</span>
         </router-link>
       </nav>
 
       <nav class="nav-section">
         <div class="nav-label-row">
-          <p class="nav-label">Organizations</p>
-          <button class="nav-add" type="button" aria-label="New organization" @click="createOrgOpen = true">
+          <p class="nav-label">{{ t('Organizations') }}</p>
+          <button class="nav-add" type="button" :aria-label="t('New organization')" @click="createOrgOpen = true">
             <i class="pi pi-plus" />
           </button>
         </div>
@@ -104,20 +105,23 @@ async function createOrganization() {
         >
           <i class="pi pi-building" /><span>{{ org.name }}</span>
         </router-link>
-        <p v-if="orgs.loaded && orgs.organizations.length === 0" class="nav-empty">No organizations yet</p>
+        <p v-if="orgs.loaded && orgs.organizations.length === 0" class="nav-empty">{{ t('No organizations yet') }}</p>
       </nav>
 
       <nav class="nav-section">
-        <p class="nav-label">Admin</p>
+        <p class="nav-label">{{ t('Admin') }}</p>
         <router-link to="/users" class="nav-link">
-          <i class="pi pi-users" /><span>Panel users</span>
+          <i class="pi pi-users" /><span>{{ t('Panel users') }}</span>
         </router-link>
         <router-link to="/activity" class="nav-link">
-          <i class="pi pi-history" /><span>Activity</span>
+          <i class="pi pi-history" /><span>{{ t('Activity') }}</span>
         </router-link>
       </nav>
 
       <div class="sidebar-footer">
+        <button class="user-button" type="button" @click="switchLanguage">
+          <i class="pi pi-globe" /><span>{{ language === 'ru' ? 'English' : 'Русский' }}</span>
+        </button>
         <button class="user-button" type="button" @click="toggleUserMenu">
           <i class="pi pi-user" />
           <span>{{ auth.username }}</span>
@@ -131,14 +135,14 @@ async function createOrganization() {
       <slot />
     </main>
 
-    <Dialog v-model:visible="createOrgOpen" header="New organization" modal :style="{ width: 'min(420px, 92vw)' }">
+    <Dialog v-model:visible="createOrgOpen" :header="t('New organization')" modal :style="{ width: 'min(420px, 92vw)' }">
       <div class="zp-field">
-        <label for="newOrgName">Name</label>
+        <label for="newOrgName">{{ t('Name') }}</label>
         <InputText id="newOrgName" v-model="newOrgName" fluid autofocus @keyup.enter="createOrganization" />
       </div>
       <div class="zp-row" style="justify-content: flex-end; margin-top: 10px">
-        <Button label="Cancel" severity="secondary" outlined @click="createOrgOpen = false" />
-        <Button label="Create" :loading="creatingOrg" @click="createOrganization" />
+        <Button :label="t('Cancel')" severity="secondary" outlined @click="createOrgOpen = false" />
+        <Button :label="t('Create')" :loading="creatingOrg" @click="createOrganization" />
       </div>
     </Dialog>
   </div>

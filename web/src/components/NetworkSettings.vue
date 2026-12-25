@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { computed, ref } from 'vue'
 import { useToast } from 'primevue/usetoast'
 import { api, errorMessage } from '../api/client'
@@ -29,7 +30,7 @@ async function patchNetwork(fields: Record<string, unknown>, successMessage?: st
     emit('updated')
     if (successMessage) toast.add({ severity: 'success', summary: successMessage, life: 2500 })
   } catch (err) {
-    toast.add({ severity: 'error', summary: 'Could not save change', detail: errorMessage(err), life: 5000 })
+    toast.add({ severity: 'error', summary: t('Could not save change'), detail: errorMessage(err), life: 5000 })
   } finally {
     saving.value = false
   }
@@ -123,83 +124,83 @@ function removeAuthToken(token: string) {
 <template>
   <Accordion :value="['routes']" multiple>
     <AccordionPanel value="routes">
-      <AccordionHeader>Routes</AccordionHeader>
+      <AccordionHeader>{{ t('Routes') }}</AccordionHeader>
       <AccordionContent>
         <DataTable :value="network.routes || []" size="small">
-          <Column field="target" header="Target" />
-          <Column field="via" header="Gateway">
+          <Column field="target" :header="t('Target')" />
+          <Column field="via" :header="t('Gateway')">
             <template #body="{ data }">{{ data.via || '(this network)' }}</template>
           </Column>
           <Column header="" style="width: 44px">
             <template #body="{ data }">
-              <Button icon="pi pi-trash" severity="danger" text rounded aria-label="Remove route" @click="removeRoute(data)" />
+              <Button icon="pi pi-trash" severity="danger" text rounded :aria-label="t('Remove route')" @click="removeRoute(data)" />
             </template>
           </Column>
           <template #empty>
-            <span class="zp-page-subtitle">No routes configured.</span>
+            <span class="zp-page-subtitle">{{ t('No routes configured.') }}</span>
           </template>
         </DataTable>
         <div class="zp-row" style="margin-top: 14px; align-items: flex-end">
           <div class="zp-field" style="flex: 1; margin-bottom: 0">
-            <label>Target (CIDR)</label>
+            <label>{{ t('Target (CIDR)') }}</label>
             <InputText v-model="newRouteTarget" placeholder="10.11.12.0/24" fluid />
           </div>
           <div class="zp-field" style="flex: 1; margin-bottom: 0">
-            <label>Gateway (optional)</label>
+            <label>{{ t('Gateway (optional)') }}</label>
             <InputText v-model="newRouteVia" placeholder="172.16.2.1" fluid />
           </div>
-          <Button label="Add" icon="pi pi-plus" @click="addRoute" />
+          <Button :label="t('Add')" icon="pi pi-plus" @click="addRoute" />
         </div>
       </AccordionContent>
     </AccordionPanel>
 
     <AccordionPanel value="pools">
-      <AccordionHeader>IP assignment pools</AccordionHeader>
+      <AccordionHeader>{{ t('IP assignment pools') }}</AccordionHeader>
       <AccordionContent>
         <DataTable :value="network.ipAssignmentPools || []" size="small">
-          <Column field="ipRangeStart" header="Range start" />
-          <Column field="ipRangeEnd" header="Range end" />
+          <Column field="ipRangeStart" :header="t('Range start')" />
+          <Column field="ipRangeEnd" :header="t('Range end')" />
           <Column header="" style="width: 44px">
             <template #body="{ data }">
-              <Button icon="pi pi-trash" severity="danger" text rounded aria-label="Remove IP pool" @click="removePool(data)" />
+              <Button icon="pi pi-trash" severity="danger" text rounded :aria-label="t('Remove IP pool')" @click="removePool(data)" />
             </template>
           </Column>
           <template #empty>
-            <span class="zp-page-subtitle">No IP assignment pools configured.</span>
+            <span class="zp-page-subtitle">{{ t('No IP assignment pools configured.') }}</span>
           </template>
         </DataTable>
         <div class="zp-row" style="margin-top: 14px; align-items: flex-end">
           <div class="zp-field" style="flex: 1; margin-bottom: 0">
-            <label>Range start</label>
+            <label>{{ t('Range start') }}</label>
             <InputText v-model="newPoolStart" placeholder="10.11.12.1" fluid />
           </div>
           <div class="zp-field" style="flex: 1; margin-bottom: 0">
-            <label>Range end</label>
+            <label>{{ t('Range end') }}</label>
             <InputText v-model="newPoolEnd" placeholder="10.11.12.254" fluid />
           </div>
-          <Button label="Add" icon="pi pi-plus" @click="addPool" />
+          <Button :label="t('Add')" icon="pi pi-plus" @click="addPool" />
         </div>
       </AccordionContent>
     </AccordionPanel>
 
     <AccordionPanel value="assign">
-      <AccordionHeader>Address assignment</AccordionHeader>
+      <AccordionHeader>{{ t('Address assignment') }}</AccordionHeader>
       <AccordionContent>
         <div class="zp-row" style="margin-bottom: 10px">
           <Checkbox v-model="v4Auto" binary input-id="v4auto" />
-          <label for="v4auto">IPv4: auto-assign from the pool above</label>
+          <label for="v4auto">{{ t('IPv4: auto-assign from the pool above') }}</label>
         </div>
         <div class="zp-row" style="margin-bottom: 10px">
           <Checkbox :model-value="!!v6Modes['6plane']" binary @update:model-value="(v) => setV6Mode('6plane', v)" input-id="v6plane" />
-          <label for="v6plane">IPv6: ZT 6PLANE (routable /80 per device)</label>
+          <label for="v6plane">{{ t('IPv6: ZT 6PLANE (routable /80 per device)') }}</label>
         </div>
         <div class="zp-row" style="margin-bottom: 10px">
           <Checkbox :model-value="!!v6Modes['rfc4193']" binary @update:model-value="(v) => setV6Mode('rfc4193', v)" input-id="v6rfc" />
-          <label for="v6rfc">IPv6: RFC4193 (/128 per device)</label>
+          <label for="v6rfc">{{ t('IPv6: RFC4193 (/128 per device)') }}</label>
         </div>
         <div class="zp-row">
           <Checkbox :model-value="!!v6Modes['zt']" binary @update:model-value="(v) => setV6Mode('zt', v)" input-id="v6zt" />
-          <label for="v6zt">IPv6: auto-assign from the pool above</label>
+          <label for="v6zt">{{ t('IPv6: auto-assign from the pool above') }}</label>
         </div>
       </AccordionContent>
     </AccordionPanel>
@@ -208,42 +209,42 @@ function removeAuthToken(token: string) {
       <AccordionHeader>DNS</AccordionHeader>
       <AccordionContent>
         <div class="zp-field">
-          <label>Search domain</label>
+          <label>{{ t('Search domain') }}</label>
           <InputText v-model="dnsDomain" fluid placeholder="cartorios.internal" />
         </div>
         <div class="zp-field">
-          <label>Servers (one per line)</label>
+          <label>{{ t('Servers (one per line)') }}</label>
           <Textarea v-model="dnsServers" fluid rows="3" placeholder="10.11.12.1" />
         </div>
-        <Button label="Save DNS settings" :loading="saving" @click="saveDns" />
+        <Button :label="t('Save DNS settings')" :loading="saving" @click="saveDns" />
       </AccordionContent>
     </AccordionPanel>
 
     <AccordionPanel value="authtokens">
-      <AccordionHeader>Auth tokens</AccordionHeader>
+      <AccordionHeader>{{ t('Auth tokens') }}</AccordionHeader>
       <AccordionContent>
         <p class="zp-page-subtitle" style="margin-top: 0">
           Tokens that let a device join this network without manual authorization.
         </p>
         <DataTable :value="validAuthTokens.map((t: string) => ({ token: t }))" size="small">
-          <Column field="token" header="Token">
+          <Column field="token" :header="t('Token')">
             <template #body="{ data }"><span class="zp-mono">{{ data.token }}</span></template>
           </Column>
           <Column header="" style="width: 44px">
             <template #body="{ data }">
-              <Button icon="pi pi-trash" severity="danger" text rounded aria-label="Remove auth token" @click="removeAuthToken(data.token)" />
+              <Button icon="pi pi-trash" severity="danger" text rounded :aria-label="t('Remove auth token')" @click="removeAuthToken(data.token)" />
             </template>
           </Column>
           <template #empty>
-            <span class="zp-page-subtitle">No auth tokens configured.</span>
+            <span class="zp-page-subtitle">{{ t('No auth tokens configured.') }}</span>
           </template>
         </DataTable>
         <div class="zp-row" style="margin-top: 14px; align-items: flex-end">
           <div class="zp-field" style="flex: 1; margin-bottom: 0">
-            <label>New token</label>
-            <InputText v-model="newAuthToken" fluid placeholder="a shared secret" />
+            <label>{{ t('New token') }}</label>
+            <InputText v-model="newAuthToken" fluid :placeholder="t('a shared secret')" />
           </div>
-          <Button label="Add" icon="pi pi-plus" @click="addAuthToken" />
+          <Button :label="t('Add')" icon="pi pi-plus" @click="addAuthToken" />
         </div>
       </AccordionContent>
     </AccordionPanel>

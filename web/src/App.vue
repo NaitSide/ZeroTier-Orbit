@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { language, switchLanguage } from './i18n'
 import { useRoute } from 'vue-router'
 import { useAuthStore } from './stores/auth'
 import AppShell from './components/AppShell.vue'
@@ -10,6 +11,10 @@ const auth = useAuthStore()
 </script>
 
 <template>
+  <button v-if="route.meta.public || !auth.isAuthenticated" class="orbit-language" type="button" @click="switchLanguage"
+    :aria-label="language === 'ru' ? 'Switch to English' : 'Переключить на русский'">
+    <i class="pi pi-globe" /> {{ language === 'ru' ? 'English' : 'Русский' }}
+  </button>
   <Toast position="top-right" />
   <ConfirmDialog />
 
@@ -20,3 +25,23 @@ const auth = useAuthStore()
     <router-view />
   </AppShell>
 </template>
+
+<style scoped>
+.orbit-language {
+  position: fixed;
+  right: 14px;
+  top: 12px;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 12px;
+  background: white;
+  border: 1px solid #cbd5e1;
+  border-radius: 20px;
+  font: inherit;
+  color: #1d4ed8;
+  cursor: pointer;
+}
+.orbit-language:hover { background: #eff6ff; }
+</style>

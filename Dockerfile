@@ -7,7 +7,7 @@ RUN npm ci
 COPY web/ ./
 RUN npm run build
 
-FROM golang:1.26.9-alpine AS backend
+FROM golang:1.26-alpine AS backend
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
@@ -16,7 +16,7 @@ COPY . .
 COPY --from=frontend /src/web/dist ./web/dist
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/ztpanel ./cmd/ztpanel
 
-FROM alpine:3.22
+FROM alpine:3.23
 RUN apk add --no-cache ca-certificates wget \
  && addgroup -S ztpanel \
  && adduser -S ztpanel -G ztpanel
@@ -31,9 +31,9 @@ VOLUME ["/data"]
 USER ztpanel
 WORKDIR /data
 
-ENV ZTPANEL_LISTEN=:8787 \
+ENV ZTPANEL_LISTEN=127.0.0.1:3000 \
     ZTPANEL_DATA_DIR=/data
-EXPOSE 8787
-HEALTHCHECK --interval=30s --timeout=3s CMD wget -qO- http://127.0.0.1:8787/healthz || exit 1
+EXPOSE 3000
+HEALTHCHECK --interval=30s --timeout=3s CMD wget -qO- http://127.0.0.1:3000/healthz || exit 1
 
 ENTRYPOINT ["ztpanel"]

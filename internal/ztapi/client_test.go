@@ -81,6 +81,23 @@ func TestListNetworkIDs(t *testing.T) {
 	}
 }
 
+func TestCreateNetworkUsesControllerAddress(t *testing.T) {
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method + " " + r.URL.Path {
+		case "GET /status":
+			w.Write([]byte(`{"address":"ab12345678"}`))
+		case "POST /controller/network/ab12345678______":
+			w.Write([]byte(`{"nwid":"ab12345678000001"}`))
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	net, err := c.CreateNetwork("office")
+	if err != nil || net["nwid"] != "ab12345678000001" {
+		t.Fatalf("create network: %v, %v", net, err)
+	}
+}
+
 func TestUpsertNetworkSendsFieldsAsBody(t *testing.T) {
 	var gotPath, gotMethod string
 	var gotBody map[string]any

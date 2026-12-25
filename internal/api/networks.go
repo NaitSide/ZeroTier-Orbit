@@ -77,7 +77,7 @@ func (s *Server) handleCreateNetwork(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
-	net, err := s.zt.UpsertNetwork("______", map[string]any{"name": req.Name})
+	net, err := s.zt.CreateNetwork(req.Name)
 	if err != nil {
 		writeError(w, http.StatusBadGateway, "could not create network: "+err.Error())
 		return

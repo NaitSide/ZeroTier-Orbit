@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useToast } from 'primevue/usetoast'
@@ -37,7 +38,7 @@ async function loadNetworks() {
     const { data } = await api.get<NetworkSummary[]>('/networks')
     networks.value = data
   } catch (err) {
-    toast.add({ severity: 'error', summary: 'Could not load networks', detail: errorMessage(err), life: 5000 })
+    toast.add({ severity: 'error', summary: t('Could not load networks'), detail: errorMessage(err), life: 5000 })
   } finally {
     loading.value = false
   }
@@ -48,13 +49,13 @@ onMounted(loadNetworks)
 async function createNetwork() {
   creating.value = true
   try {
-    await api.post('/networks', { name: newNetworkName.value || 'New network' })
+    await api.post('/networks', { name: newNetworkName.value || t('New network') })
     createDialogOpen.value = false
     newNetworkName.value = ''
     await loadNetworks()
-    toast.add({ severity: 'success', summary: 'Network created', life: 3000 })
+    toast.add({ severity: 'success', summary: t('Network created'), life: 3000 })
   } catch (err) {
-    toast.add({ severity: 'error', summary: 'Could not create network', detail: errorMessage(err), life: 5000 })
+    toast.add({ severity: 'error', summary: t('Could not create network'), detail: errorMessage(err), life: 5000 })
   } finally {
     creating.value = false
   }
@@ -62,18 +63,18 @@ async function createNetwork() {
 
 function confirmDelete(network: NetworkSummary) {
   confirm.require({
-    message: `Delete "${network.name}" (${network.nwid})? This cannot be undone.`,
-    header: 'Delete network',
+    message: `${t('Delete network permanently?')} ${network.nwid}`,
+    header: t('Delete network'),
     icon: 'pi pi-exclamation-triangle',
-    acceptProps: { severity: 'danger', label: 'Delete' },
-    rejectProps: { severity: 'secondary', outlined: true, label: 'Cancel' },
+    acceptProps: { severity: 'danger', label: t('Delete') },
+    rejectProps: { severity: 'secondary', outlined: true, label: t('Cancel') },
     accept: async () => {
       try {
         await api.delete(`/networks/${network.nwid}`)
         await loadNetworks()
-        toast.add({ severity: 'success', summary: 'Network deleted', life: 3000 })
+        toast.add({ severity: 'success', summary: t('Network deleted'), life: 3000 })
       } catch (err) {
-        toast.add({ severity: 'error', summary: 'Could not delete network', detail: errorMessage(err), life: 5000 })
+        toast.add({ severity: 'error', summary: t('Could not delete network'), detail: errorMessage(err), life: 5000 })
       }
     },
   })
@@ -88,11 +89,11 @@ function openNetwork(network: NetworkSummary) {
   <div class="zp-page">
     <div class="zp-page-header">
       <div>
-        <h1>My networks</h1>
-        <p class="zp-page-subtitle">Networks not assigned to any organization</p>
+        <h1>{{ t('My networks') }}</h1>
+        <p class="zp-page-subtitle">{{ t('Networks not assigned to any organization') }}</p>
       </div>
       <div class="zp-actions">
-        <Button label="Add network" icon="pi pi-plus" @click="createDialogOpen = true" />
+        <Button :label="t('Add network')" icon="pi pi-plus" @click="createDialogOpen = true" />
       </div>
     </div>
 
@@ -103,27 +104,27 @@ function openNetwork(network: NetworkSummary) {
 
       <div v-else-if="networks.length === 0" class="zp-empty">
         <i class="pi pi-sitemap" style="font-size: 28px; opacity: 0.4" />
-        <p>No networks yet. Create one to get started.</p>
-        <Button label="Add network" icon="pi pi-plus" @click="createDialogOpen = true" />
+        <p>{{ t('No networks yet. Create one to get started.') }}</p>
+        <Button :label="t('Add network')" icon="pi pi-plus" @click="createDialogOpen = true" />
       </div>
 
       <DataTable v-else :value="networks" @row-click="(e) => openNetwork(e.data)" row-hover style="cursor: pointer">
-        <Column field="name" header="Name">
+        <Column field="name" :header="t('Name')">
           <template #body="{ data }">
-            <span style="font-weight: 550">{{ data.name || '(unnamed)' }}</span>
+            <span style="font-weight: 550">{{ data.name || t('(unnamed)') }}</span>
           </template>
         </Column>
-        <Column field="nwid" header="Network ID">
+        <Column field="nwid" :header="t('Network ID')">
           <template #body="{ data }">
             <span class="zp-mono">{{ data.nwid }}</span>
           </template>
         </Column>
-        <Column field="private" header="Access">
+        <Column field="private" :header="t('Access')">
           <template #body="{ data }">
-            <Tag :severity="data.private ? 'info' : 'warn'" :value="data.private ? 'Private' : 'Public'" />
+            <Tag :severity="data.private ? 'info' : 'warn'" :value="data.private ? t('Private') : t('Public')" />
           </template>
         </Column>
-        <Column field="memberCount" header="Members" />
+        <Column field="memberCount" :header="t('Members')" />
         <Column header="" style="width: 50px">
           <template #body="{ data }">
             <Button
@@ -131,7 +132,7 @@ function openNetwork(network: NetworkSummary) {
               severity="danger"
               text
               rounded
-              aria-label="Delete network"
+              :aria-label="t('Delete network')"
               @click.stop="confirmDelete(data)"
             />
           </template>
@@ -139,14 +140,14 @@ function openNetwork(network: NetworkSummary) {
       </DataTable>
     </div>
 
-    <Dialog v-model:visible="createDialogOpen" header="Add network" modal style="width: 420px">
+    <Dialog v-model:visible="createDialogOpen" :header="t('Add network')" modal style="width: min(420px, 92vw)">
       <div class="zp-field">
-        <label for="newNetworkName">Network name</label>
-        <InputText id="newNetworkName" v-model="newNetworkName" fluid autofocus placeholder="e.g. cartorios-vpn" />
+        <label for="newNetworkName">{{ t('Network name') }}</label>
+        <InputText id="newNetworkName" v-model="newNetworkName" fluid autofocus :placeholder="t('e.g. cartorios-vpn')" />
       </div>
       <div class="zp-row" style="justify-content: flex-end; margin-top: 18px">
-        <Button label="Cancel" severity="secondary" outlined @click="createDialogOpen = false" />
-        <Button label="Create" :loading="creating" @click="createNetwork" />
+        <Button :label="t('Cancel')" severity="secondary" outlined @click="createDialogOpen = false" />
+        <Button :label="t('Create')" :loading="creating" @click="createNetwork" />
       </div>
     </Dialog>
   </div>

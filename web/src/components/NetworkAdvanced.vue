@@ -1,11 +1,12 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import Panel from 'primevue/panel'
 
 defineProps<{ network: Record<string, any> }>()
 </script>
 
 <template>
-  <Panel header="Advanced: raw controller data" toggleable collapsed>
+  <Panel :header="t('Advanced: raw controller data')" toggleable collapsed>
     <p class="zp-page-subtitle" style="margin-top: 0">
       Everything the ZeroTier controller knows about this network, unfiltered. You shouldn't need this
       for day-to-day use -- it's here for debugging.

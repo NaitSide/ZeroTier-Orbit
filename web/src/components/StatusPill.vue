@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { computed } from 'vue'
 
 const props = defineProps<{
@@ -7,10 +8,10 @@ const props = defineProps<{
 }>()
 
 const status = computed(() => {
-  if (props.isController) return { label: 'Controller', cls: 'controller' }
-  if (!props.peer || props.peer.versionMajor === -1) return { label: 'Offline', cls: 'offline' }
-  if (props.peer.latency === -1) return { label: 'Relay', cls: 'relay' }
-  return { label: `Online · ${props.peer.latency}ms`, cls: 'online' }
+  if (props.isController) return { label: t('Controller'), cls: 'controller' }
+  if (!props.peer || props.peer.versionMajor === -1) return { label: t('Offline'), cls: 'offline' }
+  if (props.peer.latency === -1) return { label: t('Relay'), cls: 'relay' }
+  return { label: `${t('Online')} · ${props.peer.latency}ms`, cls: 'online' }
 })
 </script>
 

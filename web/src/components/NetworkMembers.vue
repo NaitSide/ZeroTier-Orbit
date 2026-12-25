@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { onMounted, ref } from 'vue'
 import { useToast } from 'primevue/usetoast'
 import { useConfirm } from 'primevue/useconfirm'
@@ -34,7 +35,7 @@ async function load() {
     const { data } = await api.get<Member[]>(`/networks/${props.networkId}/members`)
     members.value = data
   } catch (err) {
-    toast.add({ severity: 'error', summary: 'Could not load members', detail: errorMessage(err), life: 5000 })
+    toast.add({ severity: 'error', summary: t('Could not load members'), detail: errorMessage(err), life: 5000 })
   } finally {
     loading.value = false
   }
@@ -47,7 +48,7 @@ async function patchMember(member: Member, fields: Record<string, unknown>) {
   try {
     await api.patch(`/networks/${props.networkId}/members/${member.address}`, fields)
   } catch (err) {
-    toast.add({ severity: 'error', summary: 'Could not update member', detail: errorMessage(err), life: 5000 })
+    toast.add({ severity: 'error', summary: t('Could not update member'), detail: errorMessage(err), life: 5000 })
     await load()
   }
 }
@@ -68,18 +69,18 @@ function onNameInput(member: Member) {
 
 function confirmDelete(member: Member) {
   confirm.require({
-    message: `Remove "${member.name || member.address}" from this network?`,
-    header: 'Remove member',
+    message: `${t('Remove from this network?')} ${member.address}`,
+    header: t('Remove member'),
     icon: 'pi pi-exclamation-triangle',
-    acceptProps: { severity: 'danger', label: 'Remove' },
-    rejectProps: { severity: 'secondary', outlined: true, label: 'Cancel' },
+    acceptProps: { severity: 'danger', label: t('Remove') },
+    rejectProps: { severity: 'secondary', outlined: true, label: t('Cancel') },
     accept: async () => {
       try {
         await api.delete(`/networks/${props.networkId}/members/${member.address}`)
         await load()
-        toast.add({ severity: 'success', summary: 'Member removed', life: 3000 })
+        toast.add({ severity: 'success', summary: t('Member removed'), life: 3000 })
       } catch (err) {
-        toast.add({ severity: 'error', summary: 'Could not remove member', detail: errorMessage(err), life: 5000 })
+        toast.add({ severity: 'error', summary: t('Could not remove member'), detail: errorMessage(err), life: 5000 })
       }
     },
   })
@@ -89,7 +90,7 @@ function confirmDelete(member: Member) {
 <template>
   <div class="zp-card" style="padding: 0">
     <div style="padding: 18px 22px 0">
-      <p class="zp-card-title" style="margin-bottom: 4px">Members ({{ members.length }})</p>
+      <p class="zp-card-title" style="margin-bottom: 4px">{{ t('Members') }} ({{ members.length }})</p>
     </div>
 
     <div v-if="loading" style="padding: 18px 22px">
@@ -98,41 +99,41 @@ function confirmDelete(member: Member) {
 
     <div v-else-if="members.length === 0" class="zp-empty">
       <i class="pi pi-users" style="font-size: 26px; opacity: 0.4" />
-      <p>No members yet. Join this network from a device to see it here.</p>
+      <p>{{ t('No members yet. Join this network from a device to see it here.') }}</p>
     </div>
 
     <DataTable v-else :value="members" data-key="address" style="margin-top: 8px">
-      <Column field="name" header="Name">
+      <Column field="name" :header="t('Name')">
         <template #body="{ data }">
-          <InputText v-model="data.name" size="small" placeholder="(unnamed)" @input="onNameInput(data)" />
+          <InputText v-model="data.name" size="small" :placeholder="t('(unnamed)')" @input="onNameInput(data)" />
         </template>
       </Column>
-      <Column field="address" header="Address">
+      <Column field="address" :header="t('Address')">
         <template #body="{ data }"><span class="zp-mono">{{ data.address }}</span></template>
       </Column>
-      <Column header="Authorized" style="width: 100px">
+      <Column :header="t('Authorized')" style="width: 100px">
         <template #body="{ data }">
           <Checkbox v-model="data.authorized" binary @change="onToggleAuthorized(data)" />
         </template>
       </Column>
-      <Column header="Bridge" style="width: 90px">
+      <Column :header="t('Bridge')" style="width: 90px">
         <template #body="{ data }">
           <Checkbox v-model="data.activeBridge" binary @change="onToggleBridge(data)" />
         </template>
       </Column>
-      <Column header="IP assignment">
+      <Column :header="t('IP assignment')">
         <template #body="{ data }">
           <span class="zp-mono">{{ (data.ipAssignments || []).join(', ') || '—' }}</span>
         </template>
       </Column>
-      <Column header="Status" style="width: 150px">
+      <Column :header="t('Status')" style="width: 150px">
         <template #body="{ data }">
           <StatusPill :peer="data.peer" :is-controller="data.address === controllerAddress" />
         </template>
       </Column>
       <Column header="" style="width: 50px">
         <template #body="{ data }">
-          <Button icon="pi pi-trash" severity="danger" text rounded aria-label="Remove member" @click="confirmDelete(data)" />
+          <Button icon="pi pi-trash" severity="danger" text rounded :aria-label="t('Remove member')" @click="confirmDelete(data)" />
         </template>
       </Column>
     </DataTable>

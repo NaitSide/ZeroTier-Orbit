@@ -1,0 +1,274 @@
+#!/usr/bin/env bash
+
+ztpanel_container_exists() {
+  command -v docker >/dev/null 2>&1 || return 1
+  run_sudo_quiet docker container inspect "${NAIT_ZTPANEL_CONTAINER_NAME}" >/dev/null 2>&1
+}
+
+docker_compose_available() {
+  command -v docker >/dev/null 2>&1 || return 1
+  run_sudo_quiet docker compose version >/dev/null 2>&1
+}
+
+compose_package_for_docker() {
+  local status
+  status="$(dpkg-query -W -f='${db:Status-Status}' docker-ce-cli 2>/dev/null || true)"
+  if [[ "${status}" == "installed" ]]; then
+    printf '%s\n' docker-compose-plugin
+    return 0
+  fi
+  status="$(dpkg-query -W -f='${db:Status-Status}' docker.io 2>/dev/null || true)"
+  if [[ "${status}" == "installed" ]]; then
+    printf '%s\n' docker-compose-v2
+    return 0
+  fi
+  return 1
+}
+
+find_offline_compose_package() {
+  local package_name="${1:?package name обязателен}"
+  local package architecture os_id version_id
+  architecture="$(dpkg --print-architecture)"
+  os_id="$(. /etc/os-release && printf '%s' "${ID:-}")"
+  version_id="$(. /etc/os-release && printf '%s' "${VERSION_ID:-}")"
+  # The bundled Ubuntu package is pinned to this tested target.
+  [[ "${os_id}" == ubuntu && "${version_id}" == 24.04 && "${architecture}" == amd64 ]] || return 1
+  while IFS= read -r package; do
+    [[ "$(dpkg-deb -f "${package}" Package 2>/dev/null || true)" == "${package_name}" ]] || continue
+    [[ "$(dpkg-deb -f "${package}" Architecture 2>/dev/null || true)" == "${architecture}" ]] || continue
+    printf '%s\n' "${package}"
+    return 0
+  done < <(find "${NAIT_ZTR_OFFLINE_DIR}" -maxdepth 1 -type f -name "${package_name}_*.deb" -print 2>/dev/null | sort -Vr)
+  return 1
+}
+
+verify_offline_compose_package() {
+  local package="${1:?package обязателен}" expected actual filename
+  filename="$(basename "${package}")"
+  [[ -f "${NAIT_ZTR_OFFLINE_DIR}/SHA256SUMS" ]] || die "Отсутствует SHA256SUMS для Compose."
+  expected="$(awk -v file="${filename}" '{sub(/\r$/, "", $2)} $2 == file {print $1}' "${NAIT_ZTR_OFFLINE_DIR}/SHA256SUMS")"
+  [[ "${expected}" =~ ^[0-9a-fA-F]{64}$ ]] || die "Для Compose нет единственной корректной записи SHA-256."
+  actual="$(sha256sum "${package}" | awk '{print $1}')"
+  [[ "${actual,,}" == "${expected,,}" ]] || die "SHA-256 Compose не совпадает. Установка остановлена."
+}
+
+compose_install_plan_is_safe() {
+  local plan
+  plan="$(run_sudo_quiet apt-get -s install --no-install-recommends "$@")" || return 1
+  NAIT_ZTR_COMPOSE_PLAN="${plan}"
+  # Never replace or upgrade an existing Docker engine just to add Compose.
+  if printf '%s\n' "${plan}" | grep -E '^Remv |^Inst (docker\.io|docker-ce|docker-ce-cli|containerd|containerd\.io|runc) ' >/dev/null; then
+    log_error "Установка Compose требует удаления пакетов или изменения Docker. Автоматическая установка отменена."
+    return 1
+  fi
+}
+
+ensure_docker_compose() {
+  local package_name offline_package temp_dir local_package
+  docker_compose_available && return 0
+  package_name="$(compose_package_for_docker)" \
+    || die "Docker найден, но его пакетный источник не определён. Установите совместимый Compose вручную."
+  offline_package="$(find_offline_compose_package "${package_name}" || true)"
+  if [[ -n "${offline_package}" ]]; then
+    verify_offline_compose_package "${offline_package}"
+    temp_dir="$(mktemp -d)"
+    chmod 0755 "${temp_dir}"
+    local_package="${temp_dir}/$(basename "${offline_package}")"
+    install -m 0644 "${offline_package}" "${local_package}"
+    log_info "Установка Compose из локального пакета: $(basename "${offline_package}")."
+    if ! compose_install_plan_is_safe "${local_package}"; then
+      rm -f "${local_package}"; rmdir "${temp_dir}"
+      die "Не удалось построить безопасный план установки Compose."
+    fi
+    # APT --no-download can refuse to acquire even the explicitly supplied DEB.
+    # Use dpkg directly only when the APT plan needs no additional packages.
+    if ! awk -v package="${package_name}" '$1 == "Inst" && $2 != package {extra=1} END {exit !extra}' <<< "${NAIT_ZTR_COMPOSE_PLAN}" \
+      && run_sudo dpkg --install "${local_package}"; then
+      rm -f "${local_package}"; rmdir "${temp_dir}"
+      docker_compose_available || die "Compose установлен, но команда docker compose недоступна."
+      return 0
+    fi
+    rm -f "${local_package}"; rmdir "${temp_dir}"
+    log_warn "Локальная установка Compose не завершена или требует дополнительных пакетов. Попробую пакетный репозиторий; причина указана выше."
+  else
+    log_info "Совместимого локального Compose нет. Установка ${package_name} из пакетного репозитория."
+  fi
+  run_sudo apt-get update
+  compose_install_plan_is_safe "${package_name}" || die "Безопасная установка Compose недоступна."
+  run_sudo apt-get install -y --no-install-recommends "${package_name}"
+  docker_compose_available || die "Команда docker compose недоступна после установки."
+}
+
+install_docker_from_official_repo() {
+  local architecture
+  local codename
+  local os_id
+  local sources_file
+
+  # shellcheck disable=SC1091
+  os_id="$(. /etc/os-release && printf '%s' "${ID:-}")"
+  # shellcheck disable=SC1091
+  codename="$(. /etc/os-release && printf '%s' "${UBUNTU_CODENAME:-${VERSION_CODENAME:-}}")"
+  architecture="$(dpkg --print-architecture)"
+
+  [[ "${os_id}" == "ubuntu" ]] \
+    || die "Автоматическая установка Docker поддерживается только на Ubuntu."
+  [[ -n "${codename}" ]] || die "Не удалось определить codename Ubuntu для Docker repository."
+
+  log_info "Подключаю официальный Docker APT repository."
+  run_sudo apt-get update
+  run_sudo apt-get install -y ca-certificates curl
+  run_sudo install -m 0755 -d /etc/apt/keyrings
+  run_sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg \
+    -o /etc/apt/keyrings/docker.asc
+  run_sudo chmod a+r /etc/apt/keyrings/docker.asc
+
+  sources_file="$(mktemp)"
+  cat > "${sources_file}" <<EOF
+Types: deb
+URIs: https://download.docker.com/linux/ubuntu
+Suites: ${codename}
+Components: stable
+Architectures: ${architecture}
+Signed-By: /etc/apt/keyrings/docker.asc
+EOF
+  run_sudo install -m 0644 "${sources_file}" /etc/apt/sources.list.d/docker.sources
+  rm -f "${sources_file}"
+
+  run_sudo apt-get update
+  run_sudo apt-get install -y \
+    docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+}
+
+ensure_docker_for_ztpanel() {
+  if ! command -v docker >/dev/null 2>&1; then
+    install_docker_from_official_repo
+  fi
+
+  run_sudo_quiet systemctl enable --now docker >/dev/null 2>&1 \
+    || die "Docker установлен, но сервис docker не удалось запустить."
+  run_sudo_quiet docker info >/dev/null 2>&1 \
+    || die "Docker daemon недоступен."
+  ensure_docker_compose
+}
+
+ztpanel_healthy() {
+  curl --noproxy '*' -fsS --max-time 2 http://127.0.0.1:3000/healthz \
+    | jq -e '.status == "ok"' >/dev/null
+}
+
+ztpanel_local_only() {
+  local endpoints
+  endpoints="$(ss -H -ltn 'sport = :3000' | awk '{print $4}')" || return 1
+  [[ "${endpoints}" == "127.0.0.1:3000" ]]
+}
+
+wait_for_ztpanel() {
+  local attempt
+  for attempt in {1..30}; do
+    if [[ "$(run_sudo_quiet docker inspect -f '{{.State.Running}}' "${NAIT_ZTPANEL_CONTAINER_NAME}")" == true ]] \
+      && ztpanel_local_only && ztpanel_healthy 2>/dev/null; then
+      return 0
+    fi
+    sleep 1
+  done
+  return 1
+}
+
+prepare_ztpanel_build() {
+  local build_dir="${1:?build dir}"
+  local panel_user="${2:?UID:GID владельца токена обязательны}"
+  cat > "${build_dir}/docker-compose.yml" <<EOF
+services:
+  ztpanel:
+    container_name: ${NAIT_ZTPANEL_CONTAINER_NAME}
+    user: "${panel_user}"
+    image: ${NAIT_ZTPANEL_IMAGE}
+    network_mode: host
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      ZTPANEL_LISTEN: "127.0.0.1:3000"
+      ZTPANEL_ZT_URL: "${ZT_LOCAL_API}"
+      ZTPANEL_ZT_AUTHTOKEN: /authtoken.secret
+      ZTPANEL_DATA_DIR: /data
+    volumes:
+      - ./data:/data
+      - type: bind
+        source: /var/lib/zerotier-one/authtoken.secret
+        target: /authtoken.secret
+        read_only: true
+        bind:
+          create_host_path: false
+    labels:
+      com.naitlab.component: ztpanel
+      com.naitlab.version: "${NAIT_ZTPANEL_VERSION}"
+EOF
+}
+
+install_ztpanel_interactive() {
+  preflight_common
+  install_ztpanel
+}
+
+install_ztpanel() (
+  set -euo pipefail
+  local build_dir listeners docker_plan panel_user
+  local dir="${NAIT_ZTPANEL_CONTAINER_DIR}"
+  local compose="${dir}/docker-compose.yml"
+  [[ -f "${REPO_ROOT}/../Dockerfile" && -f "${REPO_ROOT}/../go.mod" ]] || die "Скачайте репозиторий Orbit целиком."
+  require_controller_host
+  panel_user="$(run_sudo_quiet stat -Lc '%u:%g' /var/lib/zerotier-one/authtoken.secret)"
+  [[ "${panel_user}" =~ ^[0-9]+:[0-9]+$ ]] || die "Не удалось определить UID:GID владельца токена ZeroTier."
+  run_sudo_quiet test -s /var/lib/zerotier-one/authtoken.secret || die "Отсутствует токен Controller."
+  zt_api_get /controller/network | jq -e 'type == "array" or (type == "object" and (has("error") | not))' >/dev/null \
+    || die "Не удалось получить список сетей Controller."
+  [[ "$(dpkg --print-architecture)" == amd64 ]] || die "Orbit v${NAIT_ZTPANEL_VERSION} требует amd64."
+  if command -v docker >/dev/null && run_sudo_quiet docker container inspect ztpanel_box >/dev/null 2>&1; then
+    die "Обнаружена прежняя панель ztpanel_box. Для теста используйте чистый VPS."
+  fi
+  if ztpanel_container_exists; then
+    if [[ "$(run_sudo_quiet docker inspect -f '{{index .Config.Labels "com.naitlab.component"}}' "${NAIT_ZTPANEL_CONTAINER_NAME}")" == ztpanel ]] \
+      && ztpanel_local_only && ztpanel_healthy; then
+      log_info "Orbit уже работает на http://127.0.0.1:3000."
+      return 0
+    fi
+    die "Проверьте существующий контейнер ${NAIT_ZTPANEL_CONTAINER_NAME} через пункт 9."
+  fi
+  run_sudo_quiet test ! -e "${dir}" || die "Каталог ${dir} уже существует. Проверьте его перед установкой."
+  listeners="$(ss -H -ltn 'sport = :3000')"
+  [[ -z "${listeners}" ]] || die "TCP 3000 занят. Освободите порт перед установкой Orbit."
+  docker_plan="используется установленный Docker"
+  if ! command -v docker >/dev/null 2>&1; then
+    docker_plan="установка Docker Engine из официального APT-репозитория Docker"
+  fi
+  cat <<EOF
+
+План установки Orbit ${NAIT_ZTPANEL_VERSION}:
+- ZeroTier One, Controller и Moon работают на хосте.
+- Docker: ${docker_plan}. Требуется Compose v2.
+- Контейнер: ${NAIT_ZTPANEL_CONTAINER_NAME}, каталог: ${dir}
+- Доступ через SSH-туннель к http://127.0.0.1:3000
+- Панель получит доступ к локальному API Controller через файл токена только для чтения.
+
+EOF
+  confirm "Развернуть Orbit по этому плану?" "N" || die "Установка Orbit отменена."
+  build_dir="$(mktemp -d)"
+  trap 'rm -f -- "${build_dir}/docker-compose.yml"; rmdir "${build_dir}"' EXIT
+  prepare_ztpanel_build "${build_dir}" "${panel_user}"
+  ensure_docker_for_ztpanel
+  log_info "Собираю Orbit из исходников. При первом запуске Docker загрузит Node, Go и зависимости."
+  run_sudo docker build -t "${NAIT_ZTPANEL_IMAGE}" "$(cd "${REPO_ROOT}/.." && pwd)"
+  run_sudo install -d -m 0700 "${dir}"
+  run_sudo install -d -m 0700 -o "${panel_user%:*}" -g "${panel_user#*:}" "${dir}/data"
+  run_sudo install -m 0600 "${build_dir}/docker-compose.yml" "${compose}"
+  run_sudo docker compose -f "${compose}" up -d || die "Ошибка запуска. Проверьте конфигурацию ${compose}."
+  if ! wait_for_ztpanel; then
+    run_sudo docker compose -f "${compose}" stop
+    die "Проверка Orbit на 127.0.0.1:3000 не прошла. Проверьте docker logs ${NAIT_ZTPANEL_CONTAINER_NAME}."
+  fi
+  log_info "Orbit запущена. Откройте http://127.0.0.1:3000 через SSH-туннель."
+  echo "При первом входе создайте администратора и проверьте связь с Controller."
+)

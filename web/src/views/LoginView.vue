@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
@@ -42,23 +43,23 @@ async function handleSubmit() {
     <form class="auth-card" @submit.prevent="handleSubmit">
       <div class="auth-brand">
         <i class="pi pi-sitemap" />
-        <span>ztpanel</span>
+        <span>Orbit</span>
       </div>
-      <p class="auth-subtitle">Sign in to manage your ZeroTier network controller</p>
+      <p class="auth-subtitle">{{ t('Sign in to manage your ZeroTier network controller') }}</p>
 
-      <Message v-if="error" severity="error" :closable="false" class="auth-error">{{ error }}</Message>
+      <Message v-if="error" severity="error" :closable="false" class="auth-error">{{ t(error) }}</Message>
 
       <div class="zp-field">
-        <label for="username">Username</label>
+        <label for="username">{{ t('Username') }}</label>
         <InputText id="username" v-model="username" autofocus fluid autocomplete="username" />
       </div>
 
       <div class="zp-field">
-        <label for="password">Password</label>
+        <label for="password">{{ t('Password') }}</label>
         <Password id="password" v-model="password" :feedback="false" toggle-mask fluid autocomplete="current-password" />
       </div>
 
-      <Button type="submit" label="Sign in" :loading="loading" fluid />
+      <Button type="submit" :label="t('Sign in')" :loading="loading" fluid />
     </form>
   </div>
 </template>

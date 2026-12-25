@@ -199,7 +199,7 @@ var mcpToolHandlers = map[string]mcpToolHandler{
 }
 
 func mcpCreateNetwork(s *Server, username string, args map[string]any) (any, error) {
-	net, err := s.zt.UpsertNetwork("______", map[string]any{"name": argString(args, "name")})
+	net, err := s.zt.CreateNetwork(argString(args, "name"))
 	if err != nil {
 		return nil, err
 	}

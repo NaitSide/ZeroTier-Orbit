@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useSetupStore } from '../stores/setup'
@@ -29,15 +30,15 @@ onMounted(async () => {
 async function handleSubmit() {
   error.value = ''
   if (!username.value) {
-    error.value = 'Choose a username'
+    error.value = t('Choose a username')
     return
   }
   if (password.value.length < 8) {
-    error.value = 'Password must be at least 8 characters'
+    error.value = t('Password must be at least 8 characters')
     return
   }
   if (password.value !== confirmPassword.value) {
-    error.value = 'Passwords do not match'
+    error.value = t('Passwords do not match')
     return
   }
 
@@ -50,7 +51,7 @@ async function handleSubmit() {
     setup.markDone()
     router.push({ name: 'networks' })
   } catch (err) {
-    error.value = errorMessage(err, 'Could not finish setup')
+    error.value = errorMessage(err, t('Could not finish setup'))
   } finally {
     saving.value = false
   }
@@ -62,39 +63,39 @@ async function handleSubmit() {
     <form class="auth-card" @submit.prevent="handleSubmit">
       <div class="auth-brand">
         <i class="pi pi-sitemap" />
-        <span>ztpanel</span>
+        <span>Orbit</span>
       </div>
-      <p class="auth-subtitle">Welcome -- let's set up your admin account</p>
+      <p class="auth-subtitle">{{ t('Welcome -- let\'s set up your admin account') }}</p>
 
       <div v-if="checkingController" class="zp-row" style="justify-content: center; margin-bottom: 16px">
-        <ProgressSpinner style="width: 24px; height: 24px" :stroke-width="6" />
+        <ProgressSpinner style="width: 24px; height: 24px" stroke-width="6" />
       </div>
       <Message v-else-if="setup.controllerReachable" severity="success" :closable="false" class="auth-controller-status">
-        Connected to the ZeroTier controller{{ setup.controllerVersion ? ` (v${setup.controllerVersion})` : '' }}.
+        {{ t('Connected to the ZeroTier controller') }}{{ setup.controllerVersion ? ` (v${setup.controllerVersion})` : '' }}.
       </Message>
       <Message v-else severity="warn" :closable="false" class="auth-controller-status">
-        Could not reach the ZeroTier controller{{ setup.controllerError ? `: ${setup.controllerError}` : '' }}.
-        You can still finish setup and fix the connection afterwards.
+        {{ t('Could not reach the ZeroTier controller') }}{{ setup.controllerError ? `: ${setup.controllerError}` : '' }}.
+        {{ t('You can still finish setup and fix the connection afterwards.') }}
       </Message>
 
-      <Message v-if="error" severity="error" :closable="false" class="auth-error">{{ error }}</Message>
+      <Message v-if="error" severity="error" :closable="false" class="auth-error">{{ t(error) }}</Message>
 
       <div class="zp-field">
-        <label for="setupUsername">Admin username</label>
+        <label for="setupUsername">{{ t('Admin username') }}</label>
         <InputText id="setupUsername" v-model="username" autofocus fluid autocomplete="username" />
       </div>
 
       <div class="zp-field">
-        <label for="setupPassword">Admin password</label>
+        <label for="setupPassword">{{ t('Admin password') }}</label>
         <Password id="setupPassword" v-model="password" toggle-mask fluid autocomplete="new-password" />
       </div>
 
       <div class="zp-field">
-        <label for="setupConfirmPassword">Confirm password</label>
+        <label for="setupConfirmPassword">{{ t('Confirm password') }}</label>
         <Password id="setupConfirmPassword" v-model="confirmPassword" :feedback="false" toggle-mask fluid autocomplete="new-password" />
       </div>
 
-      <Button type="submit" label="Finish setup" :loading="saving" fluid />
+      <Button type="submit" :label="t('Finish setup')" :loading="saving" fluid />
     </form>
   </div>
 </template>

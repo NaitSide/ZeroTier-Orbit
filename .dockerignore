@@ -1,5 +1,7 @@
 .git
 .github
+installer/
+website/
 data/
 web/dist
 web/node_modules

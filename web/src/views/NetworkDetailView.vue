@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '../i18n'
 import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useToast } from 'primevue/usetoast'
@@ -41,7 +42,7 @@ async function load() {
     network.value = net
     controllerAddress.value = status.address
   } catch (err) {
-    toast.add({ severity: 'error', summary: 'Could not load network', detail: errorMessage(err), life: 5000 })
+    toast.add({ severity: 'error', summary: t('Could not load network'), detail: errorMessage(err), life: 5000 })
   } finally {
     loading.value = false
   }
@@ -55,7 +56,7 @@ async function patch(fields: Record<string, unknown>, successMessage?: string) {
     network.value = data
     if (successMessage) toast.add({ severity: 'success', summary: successMessage, life: 2500 })
   } catch (err) {
-    toast.add({ severity: 'error', summary: 'Could not save change', detail: errorMessage(err), life: 5000 })
+    toast.add({ severity: 'error', summary: t('Could not save change'), detail: errorMessage(err), life: 5000 })
   }
 }
 
@@ -72,24 +73,24 @@ async function saveName() {
 }
 
 function togglePrivate(value: boolean) {
-  patch({ private: value }, value ? 'Network set to private' : 'Network set to public')
+  patch({ private: value }, value ? t('Network set to private') : t('Network set to public'))
 }
 
 function confirmDeleteNetwork() {
   if (!network.value) return
   confirm.require({
-    message: `Delete "${network.value.name}" (${network.value.nwid})? This cannot be undone.`,
-    header: 'Delete network',
+    message: `${t('Delete network permanently?')} ${network.value.nwid}`,
+    header: t('Delete network'),
     icon: 'pi pi-exclamation-triangle',
-    acceptProps: { severity: 'danger', label: 'Delete' },
-    rejectProps: { severity: 'secondary', outlined: true, label: 'Cancel' },
+    acceptProps: { severity: 'danger', label: t('Delete') },
+    rejectProps: { severity: 'secondary', outlined: true, label: t('Cancel') },
     accept: async () => {
       try {
         await api.delete(`/networks/${props.id}`)
-        toast.add({ severity: 'success', summary: 'Network deleted', life: 3000 })
+        toast.add({ severity: 'success', summary: t('Network deleted'), life: 3000 })
         router.push({ name: 'networks' })
       } catch (err) {
-        toast.add({ severity: 'error', summary: 'Could not delete network', detail: errorMessage(err), life: 5000 })
+        toast.add({ severity: 'error', summary: t('Could not delete network'), detail: errorMessage(err), life: 5000 })
       }
     },
   })
@@ -98,7 +99,7 @@ function confirmDeleteNetwork() {
 
 <template>
   <div class="zp-page">
-    <Button label="Back to networks" icon="pi pi-arrow-left" text @click="router.push({ name: 'networks' })" style="margin-bottom: 10px; padding-left: 0" />
+    <Button :label="t('Back to networks')" icon="pi pi-arrow-left" text @click="router.push({ name: 'networks' })" style="margin-bottom: 10px; padding-left: 0" />
 
     <div v-if="loading">
       <Skeleton height="2.4rem" style="margin-bottom: 14px" />
@@ -109,49 +110,49 @@ function confirmDeleteNetwork() {
       <div class="zp-page-header">
         <div>
           <div v-if="!editingName" class="zp-row" style="gap: 10px">
-            <h1>{{ network.name || '(unnamed)' }}</h1>
-            <Button icon="pi pi-pencil" text rounded size="small" aria-label="Rename network" @click="startEditName" />
+            <h1>{{ network.name || t('(unnamed)') }}</h1>
+            <Button icon="pi pi-pencil" text rounded size="small" :aria-label="t('Rename network')" @click="startEditName" />
           </div>
           <div v-else class="zp-row">
             <InputText v-model="nameDraft" size="small" @keyup.enter="saveName" />
-            <Button icon="pi pi-check" :loading="savingName" rounded size="small" aria-label="Save name" @click="saveName" />
-            <Button icon="pi pi-times" text rounded size="small" aria-label="Cancel rename" @click="editingName = false" />
+            <Button icon="pi pi-check" :loading="savingName" rounded size="small" :aria-label="t('Save name')" @click="saveName" />
+            <Button icon="pi pi-times" text rounded size="small" :aria-label="t('Cancel rename')" @click="editingName = false" />
           </div>
           <p class="zp-page-subtitle zp-mono">{{ network.nwid }}</p>
         </div>
         <div class="zp-actions">
-          <Tag :severity="network.private ? 'info' : 'warn'" :value="network.private ? 'Private' : 'Public'" />
-          <Button label="Delete network" icon="pi pi-trash" severity="danger" outlined @click="confirmDeleteNetwork" />
+          <Tag :severity="network.private ? 'info' : 'warn'" :value="network.private ? t('Private') : t('Public')" />
+          <Button :label="t('Delete network')" icon="pi pi-trash" severity="danger" outlined @click="confirmDeleteNetwork" />
         </div>
       </div>
 
       <Tabs value="overview">
         <TabList>
-          <Tab value="overview">Overview</Tab>
-          <Tab value="members">Members</Tab>
-          <Tab value="settings">Settings</Tab>
-          <Tab value="advanced">Advanced</Tab>
+          <Tab value="overview">{{ t('Overview') }}</Tab>
+          <Tab value="members">{{ t('Members') }}</Tab>
+          <Tab value="settings">{{ t('Settings') }}</Tab>
+          <Tab value="advanced">{{ t('Advanced') }}</Tab>
         </TabList>
         <TabPanels>
           <TabPanel value="overview">
             <div class="zp-card">
-              <p class="zp-card-title">Access</p>
+              <p class="zp-card-title">{{ t('Access') }}</p>
               <div class="zp-row">
                 <Checkbox :model-value="!!network.private" binary input-id="privateToggle" @update:model-value="togglePrivate" />
                 <label for="privateToggle">
-                  Enable access control (private). Devices must be authorized to join.
+                  {{ t('Enable access control (private). Devices must be authorized to join.') }}
                 </label>
               </div>
             </div>
 
             <div class="zp-card">
-              <p class="zp-card-title">Network parameters</p>
+              <p class="zp-card-title">{{ t('Network parameters') }}</p>
               <div class="zp-field">
                 <label>MTU</label>
                 <InputNumber :model-value="network.mtu" :use-grouping="false" fluid @update:model-value="(v) => patch({ mtu: v })" />
               </div>
               <div class="zp-field" style="margin-bottom: 0">
-                <label>Multicast recipient limit</label>
+                <label>{{ t('Multicast recipient limit') }}</label>
                 <InputNumber :model-value="network.multicastLimit" :use-grouping="false" fluid @update:model-value="(v) => patch({ multicastLimit: v })" />
               </div>
             </div>
