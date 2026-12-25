@@ -26,7 +26,6 @@ const ru: Record<string, string> = {
   "My networks": "Мои сети",
   "Organization": "Организация",
   "Without organization": "Без организации",
-  "No networks without an organization.": "Все сети привязаны к организациям.",
   "Some networks could not be loaded.": "Не удалось загрузить часть сетей.",
   "Add network": "Добавить сеть",
   "No networks yet. Create one to get started.": "Сетей пока нет. Создайте первую сеть.",

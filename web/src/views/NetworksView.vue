@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { t } from '../i18n'
-import { computed, onMounted, ref } from 'vue'
+import { onMounted, ref } from 'vue'
 import type { Organization } from '../stores/orgs'
 import { useRouter } from 'vue-router'
 import { useToast } from 'primevue/usetoast'
@@ -13,7 +13,6 @@ import Tag from 'primevue/tag'
 import Dialog from 'primevue/dialog'
 import InputText from 'primevue/inputtext'
 import Skeleton from 'primevue/skeleton'
-import Checkbox from 'primevue/checkbox'
 
 interface NetworkSummary {
   id: string
@@ -29,10 +28,6 @@ const toast = useToast()
 const confirm = useConfirm()
 
 const networks = ref<NetworkSummary[]>([])
-const unassignedOnly = ref(false)
-const visibleNetworks = computed(() => unassignedOnly.value
-  ? networks.value.filter(network => network.organization === undefined)
-  : networks.value)
 const incomplete = ref(false)
 const loading = ref(true)
 
@@ -78,7 +73,6 @@ async function createNetwork() {
   creating.value = true
   try {
     await api.post('/networks', { name: newNetworkName.value || t('New network') })
-    unassignedOnly.value = false
     createDialogOpen.value = false
     newNetworkName.value = ''
     await loadNetworks()
@@ -119,10 +113,6 @@ function openNetwork(network: NetworkSummary) {
     <div class="zp-page-header">
       <h1>{{ t('My networks') }}</h1>
       <div class="zp-actions">
-        <label class="zp-row" style="cursor: pointer">
-          <Checkbox v-model="unassignedOnly" binary />
-          {{ t('Without organization') }}
-        </label>
         <Button :label="t('Add network')" icon="pi pi-plus" @click="createDialogOpen = true" />
       </div>
     </div>
@@ -136,13 +126,13 @@ function openNetwork(network: NetworkSummary) {
         <Skeleton height="2.4rem" class="mb-2" v-for="i in 3" :key="i" style="margin-bottom: 10px" />
       </div>
 
-      <div v-else-if="visibleNetworks.length === 0 && !incomplete" class="zp-empty">
+      <div v-else-if="networks.length === 0 && !incomplete" class="zp-empty">
         <i class="pi pi-sitemap" style="font-size: 28px; opacity: 0.4" />
-        <p>{{ unassignedOnly ? t('No networks without an organization.') : t('No networks yet. Create one to get started.') }}</p>
+        <p>{{ t('No networks yet. Create one to get started.') }}</p>
         <Button :label="t('Add network')" icon="pi pi-plus" @click="createDialogOpen = true" />
       </div>
 
-      <DataTable v-else-if="visibleNetworks.length" :value="visibleNetworks" data-key="nwid" @row-click="(e) => openNetwork(e.data)" row-hover style="cursor: pointer">
+      <DataTable v-else-if="networks.length" :value="networks" data-key="nwid" @row-click="(e) => openNetwork(e.data)" row-hover style="cursor: pointer">
         <Column field="name" :header="t('Name')">
           <template #body="{ data }">
             <span style="font-weight: 550">{{ data.name || t('(unnamed)') }}</span>
