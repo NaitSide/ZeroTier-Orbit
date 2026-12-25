@@ -66,7 +66,7 @@ async function createOrganization() {
         <i class="pi pi-bars" />
       </button>
       <router-link to="/" class="brand-mobile">
-        <i class="pi pi-sitemap" /><span>Orbit</span>
+        <img src="/favicon.svg" width="24" height="24" alt="" /><span>Orbit</span>
       </router-link>
     </header>
 
@@ -75,7 +75,7 @@ async function createOrganization() {
     <aside class="sidebar" :class="{ open: sidebarOpen }">
       <div class="sidebar-top">
         <router-link to="/" class="brand">
-          <i class="pi pi-sitemap" />
+          <img src="/favicon.svg" width="24" height="24" alt="" />
           <span>Orbit</span>
         </router-link>
         <button class="icon-btn close-btn" type="button" :aria-label="t('Close menu')" @click="sidebarOpen = false">
@@ -196,9 +196,6 @@ async function createOrganization() {
   font-size: 15px;
   text-decoration: none;
 }
-.brand-mobile i {
-  color: var(--p-primary-400, #60a5fa);
-}
 
 .backdrop {
   position: fixed;
@@ -247,10 +244,6 @@ async function createOrganization() {
   font-weight: 650;
   font-size: 15px;
   text-decoration: none;
-}
-.brand i {
-  color: var(--p-primary-400, #60a5fa);
-  font-size: 16px;
 }
 
 .nav-section {
