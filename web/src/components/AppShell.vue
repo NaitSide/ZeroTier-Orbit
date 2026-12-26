@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { darkTheme, toggleTheme } from '../theme'
 import { language, switchLanguage, t } from '../i18n'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -83,45 +84,51 @@ async function createOrganization() {
         </button>
       </div>
 
-      <nav class="nav-section">
-        <p class="nav-label">{{ t('General') }}</p>
-        <router-link to="/" class="nav-link">
-          <i class="pi pi-home" /><span>{{ t('My networks') }}</span>
-        </router-link>
-      </nav>
+      <div class="sidebar-nav">
+        <nav class="nav-section">
+          <p class="nav-label">{{ t('General') }}</p>
+          <router-link to="/" class="nav-link">
+            <i class="pi pi-home" /><span>{{ t('My networks') }}</span>
+          </router-link>
+        </nav>
 
-      <nav class="nav-section">
-        <div class="nav-label-row">
-          <p class="nav-label">{{ t('Organizations') }}</p>
-          <button class="nav-add" type="button" :aria-label="t('New organization')" @click="createOrgOpen = true">
-            <i class="pi pi-plus" />
-          </button>
-        </div>
-        <router-link
-          v-for="org in orgs.organizations"
-          :key="org.id"
-          :to="{ name: 'organization', params: { id: org.id } }"
-          class="nav-link"
-        >
-          <i class="pi pi-building" /><span>{{ org.name }}</span>
-        </router-link>
-        <p v-if="orgs.loaded && orgs.organizations.length === 0" class="nav-empty">{{ t('No organizations yet') }}</p>
-      </nav>
+        <nav class="nav-section">
+          <div class="nav-label-row">
+            <p class="nav-label">{{ t('Organizations') }}</p>
+            <button class="nav-add" type="button" :aria-label="t('New organization')" @click="createOrgOpen = true">
+              <i class="pi pi-plus" />
+            </button>
+          </div>
+          <router-link
+            v-for="org in orgs.organizations"
+            :key="org.id"
+            :to="{ name: 'organization', params: { id: org.id } }"
+            class="nav-link"
+          >
+            <i class="pi pi-building" /><span>{{ org.name }}</span>
+          </router-link>
+          <p v-if="orgs.loaded && orgs.organizations.length === 0" class="nav-empty">{{ t('No organizations yet') }}</p>
+        </nav>
 
-      <nav class="nav-section">
-        <p class="nav-label">{{ t('Admin') }}</p>
-        <router-link to="/users" class="nav-link">
-          <i class="pi pi-users" /><span>{{ t('Panel users') }}</span>
-        </router-link>
-        <router-link to="/moons" class="nav-link">
-          <i class="pi pi-moon" /> {{ t('Moons and planets') }}
-        </router-link>
-        <router-link to="/activity" class="nav-link">
-          <i class="pi pi-history" /><span>{{ t('Activity') }}</span>
-        </router-link>
-      </nav>
+        <nav class="nav-section">
+          <p class="nav-label">{{ t('Admin') }}</p>
+          <router-link to="/users" class="nav-link">
+            <i class="pi pi-users" /><span>{{ t('Panel users') }}</span>
+          </router-link>
+          <router-link to="/moons" class="nav-link">
+            <i class="pi pi-moon" /> {{ t('Moons and planets') }}
+          </router-link>
+          <router-link to="/activity" class="nav-link">
+            <i class="pi pi-history" /><span>{{ t('Activity') }}</span>
+          </router-link>
+        </nav>
+      </div>
 
       <div class="sidebar-footer">
+        <button class="user-button theme-toggle" type="button" @click="toggleTheme">
+          <i class="pi" :class="darkTheme ? 'pi-sun' : 'pi-moon'" aria-hidden="true" />
+          <span>{{ darkTheme ? t('Light theme') : t('Dark theme') }}</span>
+        </button>
         <button class="user-button" type="button" @click="switchLanguage">
           <i class="pi pi-globe" /><span>{{ language === 'ru' ? 'English' : 'Русский' }}</span>
         </button>
@@ -224,6 +231,18 @@ async function createOrganization() {
   transform: translateX(-100%);
   transition: transform 0.22s ease;
 }
+.sidebar-top, .sidebar-footer { flex: none; }
+.sidebar-nav {
+  min-height: 100px;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  scrollbar-width: thin;
+  margin-inline: -4px;
+  padding-inline: 4px;
+}
+@media (max-height: 360px) {
+  .sidebar-nav { flex: none; overflow: visible; }
+}
 .sidebar.open {
   transform: translateX(0);
 }
@@ -265,7 +284,7 @@ async function createOrganization() {
   font-weight: 650;
   text-transform: uppercase;
   letter-spacing: 0.06em;
-  color: #64748b;
+  color: var(--zp-nav-label, #64748b);
   margin: 0 0 6px;
   padding: 0 8px;
 }
@@ -277,7 +296,7 @@ async function createOrganization() {
 .nav-add {
   background: transparent;
   border: none;
-  color: #64748b;
+  color: var(--zp-nav-label, #64748b);
   cursor: pointer;
   width: 32px;
   height: 32px;
@@ -318,14 +337,14 @@ async function createOrganization() {
   color: #ffffff;
 }
 .nav-link.router-link-exact-active {
-  background-color: rgba(255, 255, 255, 0.1);
-  color: #ffffff;
+  background-color: var(--zp-nav-active-bg, rgba(255, 255, 255, 0.1));
+  color: var(--zp-nav-active, #ffffff);
 }
 
 .nav-empty {
   padding: 0 8px;
   font-size: 12px;
-  color: #475569;
+  color: var(--zp-nav-label, #475569);
   margin: 0;
 }
 
@@ -385,7 +404,10 @@ async function createOrganization() {
   }
 
   .sidebar {
-    position: static;
+    position: sticky;
+    bottom: auto;
+    height: 100vh;
+    height: 100dvh;
     width: 236px;
     flex-shrink: 0;
     transform: none;

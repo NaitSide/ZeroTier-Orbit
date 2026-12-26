@@ -23,6 +23,8 @@ export function switchLanguage() {
 }
 
 const ru: Record<string, string> = {
+  "Light theme": "Светлая тема",
+  "Dark theme": "Тёмная тема",
   "Moons and planets": "Луны и планеты",
   "Copy": "Скопировать",
   "Copied": "Скопировано",

@@ -1,4 +1,4 @@
-// ztpanel is a self-hosted web UI for a ZeroTier network controller:
+// Orbit is a self-hosted web UI for a ZeroTier network controller:
 // a single Go binary serving a JSON API backed by the controller's
 // local socket, plus the embedded Vue frontend.
 package main
@@ -63,7 +63,7 @@ func main() {
 	mux.Handle("/healthz", apiServer)
 	mux.Handle("/", webServer)
 
-	log.Printf("ztpanel listening on %s (controller: %s)", cfg.ListenAddr, cfg.ZTControllerURL)
+	log.Printf("Orbit listening on %s (controller: %s)", cfg.ListenAddr, cfg.ZTControllerURL)
 	if err := http.ListenAndServe(cfg.ListenAddr, mux); err != nil {
 		log.Fatal(err)
 	}

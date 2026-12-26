@@ -43,7 +43,7 @@ function formatTime(iso: string) {
     <div class="zp-page-header">
       <div>
         <h1>Activity</h1>
-        <p class="zp-page-subtitle">Last 100 changes made in ztpanel</p>
+        <p class="zp-page-subtitle">Last 100 changes made in Orbit</p>
       </div>
       <Button icon="pi pi-refresh" text rounded aria-label="Refresh" @click="load" />
     </div>

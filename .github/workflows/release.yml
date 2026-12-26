@@ -36,8 +36,8 @@ jobs:
         with:
           go-version-file: go.mod
 
-      - run: CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o ztpanel-linux-amd64 ./cmd/ztpanel
+      - run: CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o orbit-linux-amd64 ./cmd/orbit
 
-      - run: gh release create "${{ inputs.tag || github.ref_name }}" --title "${{ inputs.tag || github.ref_name }}" --generate-notes --verify-tag ztpanel-linux-amd64 Dockerfile
+      - run: gh release create "${{ inputs.tag || github.ref_name }}" --title "${{ inputs.tag || github.ref_name }}" --generate-notes --verify-tag orbit-linux-amd64 Dockerfile
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

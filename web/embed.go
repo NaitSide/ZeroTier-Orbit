@@ -1,5 +1,5 @@
 // Package web bundles the built Vue frontend (web/dist, produced by
-// `npm run build`) directly into the ztpanel binary, so deploying the
+// `npm run build`) directly into the orbit binary, so deploying the
 // whole app is copying a single executable.
 package web
 

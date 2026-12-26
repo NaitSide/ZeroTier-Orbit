@@ -99,7 +99,7 @@ onUnmounted(() => {
   margin-top: 16px;
   padding: 18px;
   border-radius: 10px;
-  background: radial-gradient(#d5e5de 0.8px, transparent 1px) center / 15px 15px #f7fbf9;
+  background: radial-gradient(var(--zp-border) 0.8px, transparent 1px) center / 15px 15px var(--zp-bg);
   display: grid;
   grid-template-columns: auto 1fr minmax(46%, 340px);
   align-items: center;
@@ -108,13 +108,13 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   gap: 10px;
-  background: white;
+  background: var(--zp-surface);
   padding: 10px 14px;
   border: 1px solid var(--zp-border);
   border-radius: 9px;
   box-shadow: var(--zp-shadow);
 }
-.hub { color: var(--p-primary-700); border-color: var(--p-primary-300); font-weight: 600 }
+.hub { color: var(--zp-address); border-color: var(--zp-hub-border); font-weight: 600 }
 small { display: block; color: var(--zp-text-muted); margin-top: 3px }
 .devices { display: grid; grid-auto-rows: 1fr }
 .devices button {
@@ -130,8 +130,8 @@ small { display: block; color: var(--zp-text-muted); margin-top: 3px }
 .links { position: relative; align-self: stretch }
 svg { position: absolute; width: 100%; height: 100% }
 path { fill: none; stroke: #94a3b8; stroke-dasharray: 3 5; vector-effect: non-scaling-stroke; stroke-width: 1.5 }
-.online { stroke: var(--p-primary-500) }
-.relay { stroke: #d97706 }
+.online { stroke: var(--zp-online-text) }
+.relay { stroke: var(--zp-relay-text) }
 .pending { stroke-dasharray: 1 5 }
 @media (max-width: 760px) {
   .map { grid-template-columns: 1fr; padding: 10px }

@@ -211,7 +211,7 @@ controller_moon_endpoint() {
 # Export only the signed client file and its public endpoint, never moon.json.
 sync_orbit_moon() (
   set -euo pipefail
-  local dir="${NAIT_ZTPANEL_CONTAINER_DIR}/moon-public" id endpoint file tmp
+  local dir="${NAIT_ORBIT_CONTAINER_DIR}/moon-public" id endpoint file tmp
   run_sudo install -d -m 0755 "$dir"
   if ! run_sudo_quiet test -f "$NAIT_ZTR_MOON_CONFIG_FILE"; then
     run_sudo_quiet rm -f -- "$dir/current.json"
@@ -488,7 +488,7 @@ configure_moon_interactive() {
   if is_controller_host; then
     log_info "Режим Controller: создание резервной Moon."
     create_controller_moon_interactive
-    if run_sudo_quiet test -d "${NAIT_ZTPANEL_CONTAINER_DIR}/moon-public"; then
+    if run_sudo_quiet test -d "${NAIT_ORBIT_CONTAINER_DIR}/moon-public"; then
       sync_orbit_moon
     fi
   else

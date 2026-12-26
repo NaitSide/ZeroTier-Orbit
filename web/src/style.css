@@ -6,10 +6,66 @@
   --zp-border: #e2e8f0;
   --zp-text: #1e293b;
   --zp-text-muted: #64748b;
+  --zp-controller-bg: #eaf1ff;
+  --zp-controller-text: var(--p-primary-500);
+  --zp-online-bg: #eafbf0;
+  --zp-online-text: #16a34a;
+  --zp-relay-bg: #fff7e6;
+  --zp-relay-text: #d97706;
+  --zp-offline-bg: #fdecec;
+  --zp-offline-text: #dc2626;
+  --zp-remove: var(--zp-text-muted);
+  --zp-remove-hover: var(--p-red-600);
+  --zp-remove-bg: var(--p-red-50);
+  --zp-address: var(--p-primary-700);
+  --zp-hub-border: var(--p-primary-300);
+  --zp-language: var(--p-primary-600);
+  --zp-language-bg: var(--p-primary-50);
+  --zp-language-border: #cbd5e1;
   --zp-radius: 10px;
   --zp-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 1px 3px rgba(15, 23, 42, 0.06);
   --zp-font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --zp-font-mono: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
+}
+
+html.zp-dark {
+  --p-primary-50: #f0fdf4;
+  --p-primary-100: #dcfce7;
+  --p-primary-200: #bbf7d0;
+  --p-primary-300: #86efac;
+  --p-primary-400: #4ade80;
+  --p-primary-500: #22c55e;
+  --p-primary-600: #16a34a;
+  --p-primary-700: #15803d;
+  --p-primary-800: #166534;
+  --p-primary-900: #14532d;
+  --p-primary-950: #052e16;
+  --zp-surface: var(--p-surface-900);
+  --zp-border: var(--p-surface-700);
+  --zp-text: var(--p-surface-0);
+  --zp-text-muted: var(--p-surface-400);
+  --zp-controller-bg: var(--p-surface-800);
+  --zp-controller-text: var(--p-surface-100);
+  --zp-online-bg: #12392e;
+  --zp-online-text: #86efac;
+  --zp-relay-bg: #433325;
+  --zp-relay-text: #fcd08a;
+  --zp-offline-bg: #442535;
+  --zp-offline-text: #fda4af;
+  --zp-remove-hover: var(--p-red-300);
+  --zp-remove-bg: var(--zp-offline-bg);
+  --zp-address: var(--p-surface-100);
+  --zp-hub-border: var(--p-surface-600);
+  --zp-language: var(--p-primary-color);
+  --zp-language-bg: var(--p-surface-800);
+  --zp-language-border: var(--zp-border);
+  --zp-shadow: none;
+}
+
+html.zp-dark .sidebar {
+  --zp-nav-label: var(--p-surface-400);
+  --zp-nav-active: var(--p-primary-color);
+  --zp-nav-active-bg: color-mix(in srgb, var(--p-primary-color) 12%, transparent);
 }
 
 * {
@@ -210,6 +266,14 @@ body {
   padding: var(--p-toast-content-padding);
 }
 .p-toast.p-toast-top-right { max-width: calc(100vw - 40px) }
+
+.p-datatable .p-button:has(.pi-times) {
+  color: var(--zp-remove);
+}
+.p-datatable .p-button:has(.pi-times):enabled:hover {
+  color: var(--zp-remove-hover);
+  background: var(--zp-remove-bg);
+}
 
 .p-dialog {
   max-width: 94vw;

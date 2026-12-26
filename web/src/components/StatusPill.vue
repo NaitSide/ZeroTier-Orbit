@@ -39,8 +39,8 @@ const status = computed(() => {
   border-radius: 50%;
   background: currentColor;
 }
-.online { background: #eafbf0; color: #16a34a; }
-.relay { background: #fff7e6; color: #d97706; }
-.offline { background: #fdecec; color: #dc2626; }
-.controller { background: #ecfdf5; color: #047857; }
+.online { background: var(--zp-online-bg); color: var(--zp-online-text); }
+.relay { background: var(--zp-relay-bg); color: var(--zp-relay-text); }
+.offline { background: var(--zp-offline-bg); color: var(--zp-offline-text); }
+.controller { background: var(--zp-controller-bg); color: var(--zp-controller-text); }
 </style>

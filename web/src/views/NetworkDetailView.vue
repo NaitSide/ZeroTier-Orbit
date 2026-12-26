@@ -164,7 +164,7 @@ function confirmDeleteNetwork() {
           </div>
         </div>
         <div class="zp-actions">
-          <Tag :severity="network.private ? 'success' : 'warn'" :value="network.private ? t('Private') : t('Public')" />
+          <Tag :severity="network.private ? 'info' : 'warn'" :value="network.private ? t('Private') : t('Public')" />
         </div>
       </div>
 

@@ -65,9 +65,9 @@ vpn_edition_run() {
   if is_controller_host; then
     require_controller_host
     log_info "Controller уже установлен."
-    if ! ztpanel_container_exists; then
+    if ! orbit_container_exists; then
       if confirm "Установить Orbit (веб-интерфейс)?" "Y"; then
-        install_ztpanel
+        install_orbit
       fi
     fi
   else

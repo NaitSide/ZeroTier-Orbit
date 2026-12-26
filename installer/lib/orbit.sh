@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 
-ztpanel_container_exists() {
+orbit_container_exists() {
   command -v docker >/dev/null 2>&1 || return 1
-  run_sudo_quiet docker container inspect "${NAIT_ZTPANEL_CONTAINER_NAME}" >/dev/null 2>&1
+  run_sudo_quiet docker container inspect "${NAIT_ORBIT_CONTAINER_NAME}" >/dev/null 2>&1
 }
 
 docker_compose_available() {
@@ -140,7 +140,7 @@ EOF
     docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
 }
 
-ensure_docker_for_ztpanel() {
+ensure_docker_for_orbit() {
   if ! command -v docker >/dev/null 2>&1; then
     install_docker_from_official_repo
   fi
@@ -152,22 +152,22 @@ ensure_docker_for_ztpanel() {
   ensure_docker_compose
 }
 
-ztpanel_healthy() {
+orbit_healthy() {
   curl --noproxy '*' -fsS --max-time 2 http://127.0.0.1:3000/healthz \
     | jq -e '.status == "ok"' >/dev/null
 }
 
-ztpanel_local_only() {
+orbit_local_only() {
   local endpoints
   endpoints="$(ss -H -ltn 'sport = :3000' | awk '{print $4}')" || return 1
   [[ "${endpoints}" == "127.0.0.1:3000" ]]
 }
 
-wait_for_ztpanel() {
+wait_for_orbit() {
   local attempt
   for attempt in {1..30}; do
-    if [[ "$(run_sudo_quiet docker inspect -f '{{.State.Running}}' "${NAIT_ZTPANEL_CONTAINER_NAME}")" == true ]] \
-      && ztpanel_local_only && ztpanel_healthy 2>/dev/null; then
+    if [[ "$(run_sudo_quiet docker inspect -f '{{.State.Running}}' "${NAIT_ORBIT_CONTAINER_NAME}")" == true ]] \
+      && orbit_local_only && orbit_healthy 2>/dev/null; then
       return 0
     fi
     sleep 1
@@ -175,25 +175,25 @@ wait_for_ztpanel() {
   return 1
 }
 
-prepare_ztpanel_build() {
+prepare_orbit_build() {
   local build_dir="${1:?build dir}"
   local panel_user="${2:?UID:GID владельца токена обязательны}"
   cat > "${build_dir}/docker-compose.yml" <<EOF
 services:
-  ztpanel:
-    container_name: ${NAIT_ZTPANEL_CONTAINER_NAME}
+  orbit:
+    container_name: ${NAIT_ORBIT_CONTAINER_NAME}
     user: "${panel_user}"
-    image: ${NAIT_ZTPANEL_IMAGE}
+    image: ${NAIT_ORBIT_IMAGE}
     network_mode: host
     restart: unless-stopped
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     environment:
-      ZTPANEL_LISTEN: "127.0.0.1:3000"
-      ZTPANEL_ZT_URL: "${ZT_LOCAL_API}"
-      ZTPANEL_ZT_AUTHTOKEN: /authtoken.secret
-      ZTPANEL_DATA_DIR: /data
+      ORBIT_LISTEN: "127.0.0.1:3000"
+      ORBIT_ZT_URL: "${ZT_LOCAL_API}"
+      ORBIT_ZT_AUTHTOKEN: /authtoken.secret
+      ORBIT_DATA_DIR: /data
     volumes:
       - ./data:/data
       - ./moon-public:/orbit-moons:ro
@@ -204,45 +204,49 @@ services:
         bind:
           create_host_path: false
     labels:
-      com.naitlab.component: ztpanel
-      com.naitlab.version: "${NAIT_ZTPANEL_VERSION}"
+      com.naitlab.component: orbit
+      com.naitlab.version: "${NAIT_ORBIT_VERSION}"
 EOF
 }
 
-install_ztpanel_interactive() {
+install_orbit_interactive() {
   preflight_common
-  install_ztpanel
+  install_orbit
 }
 
-ztpanel_inspect() {
-  run_sudo_quiet docker container inspect -f "$1" "${NAIT_ZTPANEL_CONTAINER_NAME}"
+orbit_inspect() {
+  run_sudo_quiet docker container inspect -f "$1" "${NAIT_ORBIT_CONTAINER_NAME}"
 }
 
-restore_ztpanel() {
-  local backup="$1" dir="${NAIT_ZTPANEL_CONTAINER_DIR}"
+restore_orbit() {
+  local backup="$1" service="$2" dir="${NAIT_ORBIT_CONTAINER_DIR}"
   local compose="${dir}/docker-compose.yml"
   log_warn "Возвращаю предыдущую версию Orbit. Резервная копия: ${backup}"
-  run_sudo docker compose -f "${compose}" stop ztpanel || return 1
+  run_sudo docker compose -f "${compose}" stop "${service}" || return 1
   run_sudo mv "${dir}/data" "${backup}/failed-data" || return 1
   run_sudo cp -a "${backup}/data" "${dir}/data" || return 1
   run_sudo install -m 0600 "${backup}/docker-compose.yml" "${compose}" || return 1
-  run_sudo docker compose -f "${compose}" up -d --pull never ztpanel || return 1
-  wait_for_ztpanel
+  run_sudo docker compose -f "${compose}" up -d --pull never "${service}" || return 1
+  wait_for_orbit
 }
 
-update_ztpanel() (
+update_orbit() (
   set -euo pipefail
-  local dir="${NAIT_ZTPANEL_CONTAINER_DIR}" target="${NAIT_ZTPANEL_VERSION}"
+  local dir="${NAIT_ORBIT_CONTAINER_DIR}" target="${NAIT_ORBIT_VERSION}"
   local compose="${dir}/docker-compose.yml" current image_id old_image backup backup_image
-  local phase=prepare
+  local phase=prepare service
 
-  [[ "$(ztpanel_inspect '{{index .Config.Labels "com.naitlab.component"}}')" == ztpanel ]] \
+  # Compose identifies an existing container by its service key. Keep it on upgrade.
+  service="$(orbit_inspect '{{index .Config.Labels "com.docker.compose.service"}}')"
+  [[ "$service" == orbit || "$service" == ztpanel ]] \
+    || die "Неизвестный сервис Compose. Проверьте статус (пункт 4)."
+  [[ "$(orbit_inspect '{{index .Config.Labels "com.naitlab.component"}}')" == "$service" ]] \
     || die "Контейнер не принадлежит Orbit. Проверьте статус (пункт 4)."
-  current="$(ztpanel_inspect '{{index .Config.Labels "com.naitlab.version"}}')"
+  current="$(orbit_inspect '{{index .Config.Labels "com.naitlab.version"}}')"
   [[ "${current}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] \
     || die "Не удалось определить версию Orbit. Проверьте статус (пункт 4)."
   log_info "Установленная версия Orbit: ${current}. Версия в установщике: ${target}."
-  [[ "$(ztpanel_inspect '{{.State.Running}}')" == true ]] && ztpanel_local_only && ztpanel_healthy \
+  [[ "$(orbit_inspect '{{.State.Running}}')" == true ]] && orbit_local_only && orbit_healthy \
     || die "Проверьте состояние Orbit и привязку порта через пункт 4."
   if dpkg --compare-versions "${current}" eq "${target}"; then
     log_info "Orbit ${current} работает. Обновление не требуется."
@@ -255,11 +259,11 @@ update_ztpanel() (
 
   docker_compose_available || die "Для обновления требуется Docker Compose v2."
   old_image="naitlab/orbit:${current}"
-  image_id="$(ztpanel_inspect '{{.Image}}')"
-  [[ "$(ztpanel_inspect '{{index .Config.Labels "com.docker.compose.project.config_files"}}')" == "${compose}" \
-    && "$(ztpanel_inspect '{{range .Mounts}}{{if eq .Destination "/data"}}{{.Source}}{{end}}{{end}}')" == "${dir}/data" \
-    && "$(ztpanel_inspect '{{.Config.Image}}')" == "${old_image}" \
-    && "$(ztpanel_inspect '{{.Config.User}}')" == "$1" ]] \
+  image_id="$(orbit_inspect '{{.Image}}')"
+  [[ "$(orbit_inspect '{{index .Config.Labels "com.docker.compose.project.config_files"}}')" == "${compose}" \
+    && "$(orbit_inspect '{{range .Mounts}}{{if eq .Destination "/data"}}{{.Source}}{{end}}{{end}}')" == "${dir}/data" \
+    && "$(orbit_inspect '{{.Config.Image}}')" == "${old_image}" \
+    && "$(orbit_inspect '{{.Config.User}}')" == "$1" ]] \
     || die "Пути, образ или пользователь контейнера отличаются от штатной установки. Проверьте пункт 4."
   run_sudo_quiet test -f "${compose}" && run_sudo_quiet test -d "${dir}/data" \
     || die "Не найдены конфигурация или данные Orbit."
@@ -274,9 +278,9 @@ update_ztpanel() (
   finish_update() {
     trap - EXIT INT TERM
     case "${phase}" in
-      stopped) run_sudo docker start "${NAIT_ZTPANEL_CONTAINER_NAME}" || log_error "Запустите прежнюю панель вручную." ;;
+      stopped) run_sudo docker start "${NAIT_ORBIT_CONTAINER_NAME}" || log_error "Запустите прежнюю панель вручную." ;;
       replacing)
-        if restore_ztpanel "${backup}"; then
+        if restore_orbit "${backup}" "${service}"; then
           log_warn "Восстановлена версия ${current}."
         else
           log_error "Автоматический откат не завершён. Резервная копия: ${backup}, образ: ${backup_image}."
@@ -287,9 +291,9 @@ update_ztpanel() (
   }
   trap finish_update EXIT
   trap 'exit 1' INT TERM
-  [[ "$(ztpanel_inspect '{{.Image}}')" == "${image_id}" ]] || die "Контейнер изменился. Откройте меню заново."
-  log_info "Собираю ${NAIT_ZTPANEL_IMAGE}. Текущая панель продолжает работать."
-  run_sudo docker build -t "${NAIT_ZTPANEL_IMAGE}" "$(cd "${REPO_ROOT}/.." && pwd)"
+  [[ "$(orbit_inspect '{{.Image}}')" == "${image_id}" ]] || die "Контейнер изменился. Откройте меню заново."
+  log_info "Собираю ${NAIT_ORBIT_IMAGE}. Текущая панель продолжает работать."
+  run_sudo docker build -t "${NAIT_ORBIT_IMAGE}" "$(cd "${REPO_ROOT}/.." && pwd)"
   run_sudo install -d -m 0700 "${dir}/backups"
   backup="$(run_sudo_quiet mktemp -d "${dir}/backups/${current}.XXXXXXXX")"
   backup_image="naitlab/orbit:backup-${backup##*/}"
@@ -298,26 +302,27 @@ update_ztpanel() (
   log_info "Резервная копия: ${backup}. Образ для отката: ${backup_image}."
   sync_orbit_moon
   phase=stopped
-  run_sudo docker stop "${NAIT_ZTPANEL_CONTAINER_NAME}"
+  run_sudo docker stop "${NAIT_ORBIT_CONTAINER_NAME}"
   run_sudo cp -a "${dir}/data" "${backup}/data"
   phase=replacing
-  run_sudo sed -i -e "s|^    image: .*|    image: ${NAIT_ZTPANEL_IMAGE}|" \
+  run_sudo sed -i -e 's/^      ZTPANEL_/      ORBIT_/' \
+    -e "s|^    image: .*|    image: ${NAIT_ORBIT_IMAGE}|" \
     -e "s|^      com.naitlab.version: .*|      com.naitlab.version: \"${target}\"|" "${compose}"
   if ! run_sudo_quiet grep -Fqx '      - ./moon-public:/orbit-moons:ro' "$compose"; then
     run_sudo sed -i '/^      - \.\/data:\/data$/a\      - ./moon-public:/orbit-moons:ro' "$compose"
     run_sudo_quiet grep -Fqx '      - ./moon-public:/orbit-moons:ro' "$compose" || die "Не удалось подключить каталог Moon."
   fi
-  run_sudo docker compose -f "${compose}" up -d --pull never ztpanel
-  wait_for_ztpanel && [[ "$(ztpanel_inspect '{{index .Config.Labels "com.naitlab.version"}}')" == "${target}" ]] \
+  run_sudo docker compose -f "${compose}" up -d --pull never "${service}"
+  wait_for_orbit && [[ "$(orbit_inspect '{{index .Config.Labels "com.naitlab.version"}}')" == "${target}" ]] \
     || die "Обновлённая панель не прошла проверку."
   phase=done
   log_info "Orbit обновлена до ${target}. Откройте http://127.0.0.1:3000 через SSH-туннель."
 )
 
-install_ztpanel() (
+install_orbit() (
   set -euo pipefail
   local build_dir listeners docker_plan panel_user
-  local dir="${NAIT_ZTPANEL_CONTAINER_DIR}"
+  local dir="${NAIT_ORBIT_CONTAINER_DIR}"
   local compose="${dir}/docker-compose.yml"
   [[ -f "${REPO_ROOT}/../Dockerfile" && -f "${REPO_ROOT}/../go.mod" ]] || die "Скачайте репозиторий Orbit целиком."
   require_controller_host
@@ -326,12 +331,12 @@ install_ztpanel() (
   run_sudo_quiet test -s /var/lib/zerotier-one/authtoken.secret || die "Отсутствует токен Controller."
   zt_api_get /controller/network | jq -e 'type == "array" or (type == "object" and (has("error") | not))' >/dev/null \
     || die "Не удалось получить список сетей Controller."
-  [[ "$(dpkg --print-architecture)" == amd64 ]] || die "Orbit v${NAIT_ZTPANEL_VERSION} требует amd64."
+  [[ "$(dpkg --print-architecture)" == amd64 ]] || die "Orbit v${NAIT_ORBIT_VERSION} требует amd64."
   if command -v docker >/dev/null && run_sudo_quiet docker container inspect ztpanel_box >/dev/null 2>&1; then
-    die "Обнаружена прежняя панель ztpanel_box. Для теста используйте чистый VPS."
+    die "Обнаружена прежняя панель контроллера. Для теста используйте чистый VPS."
   fi
-  if ztpanel_container_exists; then
-    update_ztpanel "${panel_user}"
+  if orbit_container_exists; then
+    update_orbit "${panel_user}"
     return 0
   fi
   run_sudo_quiet test ! -e "${dir}" || die "Каталог ${dir} уже существует. Проверьте его перед установкой."
@@ -343,10 +348,10 @@ install_ztpanel() (
   fi
   cat <<EOF
 
-План установки Orbit ${NAIT_ZTPANEL_VERSION}:
+План установки Orbit ${NAIT_ORBIT_VERSION}:
 - ZeroTier One и Controller работают на хосте.
 - Docker: ${docker_plan}. Требуется Compose v2.
-- Контейнер: ${NAIT_ZTPANEL_CONTAINER_NAME}, каталог: ${dir}
+- Контейнер: ${NAIT_ORBIT_CONTAINER_NAME}, каталог: ${dir}
 - Доступ через SSH-туннель к http://127.0.0.1:3000
 - Панель получит доступ к локальному API Controller через файл токена только для чтения.
 
@@ -354,18 +359,18 @@ EOF
   confirm "Развернуть Orbit по этому плану?" "N" || die "Установка Orbit отменена."
   build_dir="$(mktemp -d)"
   trap 'rm -f -- "${build_dir}/docker-compose.yml"; rmdir "${build_dir}"' EXIT
-  prepare_ztpanel_build "${build_dir}" "${panel_user}"
-  ensure_docker_for_ztpanel
+  prepare_orbit_build "${build_dir}" "${panel_user}"
+  ensure_docker_for_orbit
   log_info "Собираю Orbit из исходников. При первом запуске Docker загрузит Node, Go и зависимости."
-  run_sudo docker build -t "${NAIT_ZTPANEL_IMAGE}" "$(cd "${REPO_ROOT}/.." && pwd)"
+  run_sudo docker build -t "${NAIT_ORBIT_IMAGE}" "$(cd "${REPO_ROOT}/.." && pwd)"
   run_sudo install -d -m 0700 "${dir}"
   run_sudo install -d -m 0700 -o "${panel_user%:*}" -g "${panel_user#*:}" "${dir}/data"
   sync_orbit_moon
   run_sudo install -m 0600 "${build_dir}/docker-compose.yml" "${compose}"
   run_sudo docker compose -f "${compose}" up -d || die "Ошибка запуска. Проверьте конфигурацию ${compose}."
-  if ! wait_for_ztpanel; then
+  if ! wait_for_orbit; then
     run_sudo docker compose -f "${compose}" stop
-    die "Проверка Orbit на 127.0.0.1:3000 не прошла. Проверьте docker logs ${NAIT_ZTPANEL_CONTAINER_NAME}."
+    die "Проверка Orbit на 127.0.0.1:3000 не прошла. Проверьте docker logs ${NAIT_ORBIT_CONTAINER_NAME}."
   fi
   log_info "Orbit запущена. Откройте http://127.0.0.1:3000 через SSH-туннель."
   echo "При первом входе создайте администратора и проверьте связь с Controller."

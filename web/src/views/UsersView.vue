@@ -114,7 +114,7 @@ function confirmDelete(user: PanelUser) {
     <div class="zp-page-header">
       <div>
         <h1>Users</h1>
-        <p class="zp-page-subtitle">Who can sign in to ztpanel</p>
+        <p class="zp-page-subtitle">Who can sign in to Orbit</p>
       </div>
       <Button label="Add user" icon="pi pi-plus" @click="createOpen = true" />
     </div>

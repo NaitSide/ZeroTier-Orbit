@@ -6,7 +6,7 @@ export default defineConfig({
   plugins: [vue()],
   server: {
     proxy: {
-      // In dev, `go run ./cmd/ztpanel` listens on :8787; Vite serves
+      // In dev, `go run ./cmd/orbit` listens on :8787; Vite serves
       // the frontend separately and proxies API calls to it.
       '/api': {
         target: 'http://127.0.0.1:8787',

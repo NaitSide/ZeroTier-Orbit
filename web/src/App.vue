@@ -36,12 +36,12 @@ const auth = useAuthStore()
   align-items: center;
   gap: 7px;
   padding: 7px 12px;
-  background: white;
-  border: 1px solid #cbd5e1;
+  background: var(--zp-surface);
+  border: 1px solid var(--zp-language-border);
   border-radius: 20px;
   font: inherit;
-  color: var(--p-primary-700);
+  color: var(--zp-language);
   cursor: pointer;
 }
-.orbit-language:hover { background: #eff6ff; }
+.orbit-language:hover { background: var(--zp-language-bg); }
 </style>

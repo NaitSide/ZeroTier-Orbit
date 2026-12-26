@@ -46,7 +46,7 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if count > 0 {
-		writeError(w, http.StatusConflict, "ztpanel is already configured")
+		writeError(w, http.StatusConflict, "Orbit is already configured")
 		return
 	}
 

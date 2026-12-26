@@ -173,21 +173,21 @@ status_print_processed_ztr_block() {
   '
 }
 
-status_print_ztpanel_block() {
+status_print_orbit_block() {
   local state version
   echo "Orbit:"
-  if ! ztpanel_container_exists; then
-    echo "- Контейнер ${NAIT_ZTPANEL_CONTAINER_NAME} не найден или Docker недоступен."
+  if ! orbit_container_exists; then
+    echo "- Контейнер ${NAIT_ORBIT_CONTAINER_NAME} не найден или Docker недоступен."
     return 0
   fi
-  state="$(run_sudo_quiet docker inspect -f '{{.State.Status}}' "${NAIT_ZTPANEL_CONTAINER_NAME}" || true)"
-  version="$(run_sudo_quiet docker inspect -f '{{index .Config.Labels "com.naitlab.version"}}' "${NAIT_ZTPANEL_CONTAINER_NAME}" || true)"
-  echo "- Контейнер: ${NAIT_ZTPANEL_CONTAINER_NAME}"
+  state="$(run_sudo_quiet docker inspect -f '{{.State.Status}}' "${NAIT_ORBIT_CONTAINER_NAME}" || true)"
+  version="$(run_sudo_quiet docker inspect -f '{{index .Config.Labels "com.naitlab.version"}}' "${NAIT_ORBIT_CONTAINER_NAME}" || true)"
+  echo "- Контейнер: ${NAIT_ORBIT_CONTAINER_NAME}"
   echo "- Статус: ${state:-неизвестно}"
   echo "- Версия: ${version:-неизвестно}"
-  echo "- Файлы: ${NAIT_ZTPANEL_CONTAINER_DIR}"
+  echo "- Файлы: ${NAIT_ORBIT_CONTAINER_DIR}"
   if [[ "${state}" == running ]]; then
-    if ztpanel_local_only && ztpanel_healthy 2>/dev/null; then
+    if orbit_local_only && orbit_healthy 2>/dev/null; then
       echo "- Веб-интерфейс отвечает: http://127.0.0.1:3000 (через SSH-туннель)"
     else
       echo "- Проверьте /healthz и привязку TCP 3000 к 127.0.0.1."
@@ -270,7 +270,7 @@ show_status() {
 
   status_print_processed_ztr_block "${networks_output}" "${inferred_role}"
   echo
-  status_print_ztpanel_block
+  status_print_orbit_block
   echo
   status_print_moon_block
   echo

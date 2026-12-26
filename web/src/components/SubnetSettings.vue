@@ -128,7 +128,7 @@ async function apply() {
 }
 .addresses > div { display: grid; grid-template-columns: minmax(210px, 34%) 1fr; gap: 8px }
 .addresses > div > :first-child, small { color: var(--zp-text-muted); font-size: 13px }
-.zp-mono { color: var(--p-primary-700); overflow-wrap: anywhere }
+.zp-mono { color: var(--zp-address); overflow-wrap: anywhere }
 @media (max-width: 800px) {
   .addresses > div { grid-template-columns: 1fr; gap: 2px }
   .addresses { gap: 10px }

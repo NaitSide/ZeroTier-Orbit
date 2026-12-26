@@ -10,8 +10,8 @@ source "${REPO_ROOT}/lib/common.sh"
 source "${REPO_ROOT}/lib/checks.sh"
 # shellcheck source=lib/zerotier.sh
 source "${REPO_ROOT}/lib/zerotier.sh"
-# shellcheck source=lib/ztpanel.sh
-source "${REPO_ROOT}/lib/ztpanel.sh"
+# shellcheck source=lib/orbit.sh
+source "${REPO_ROOT}/lib/orbit.sh"
 # shellcheck source=lib/controller.sh
 source "${REPO_ROOT}/lib/controller.sh"
 # shellcheck source=lib/moon.sh
@@ -37,7 +37,7 @@ Orbit
   ./install.sh create-network
   ./install.sh join-network
   ./install.sh authorize-node --network-id <NETWORK_ID> --node-id <NODE_ID> [--ip <IP>]
-  ./install.sh ztpanel-install
+  ./install.sh orbit-install
   ./install.sh moon
   ./install.sh gateway
   ./install.sh vpn-edition
@@ -50,7 +50,7 @@ Orbit
   create-network   Создать сеть через локальный Controller.
   join-network     Подключить текущий узел к сети по Network ID.
   authorize-node   Одобрить узел на локальном Controller.
-  ztpanel-install  Установить Orbit на локальном Controller.
+  orbit-install  Установить Orbit на локальном Controller.
   moon             Создать Moon на Controller или подключить её на узле.
   gateway          Настроить, проверить или отключить IPv4-шлюз ZeroTier.
   vpn-edition      Настроить контроллер, сеть, Moon, шлюз и DNS.
@@ -94,7 +94,7 @@ interactive_menu() {
         controller_found=yes
         client_action="Как подключить устройство к сети ZeroTier"
         controller_action="Установить Orbit для существующего контроллера ZeroTier"
-        if ztpanel_container_exists; then
+        if orbit_container_exists; then
           controller_action="Установить / обновить Orbit"
         fi
       fi
@@ -118,7 +118,7 @@ EOF
     case "${choice}" in
       1)
         if [[ "${controller_found}" == yes ]]; then
-          install_ztpanel_interactive
+          install_orbit_interactive
         else
           install_controller_interactive with-orbit
         fi
@@ -135,7 +135,7 @@ EOF
       4) show_status ;;
       0|11) return 0 ;;
       # Совместимость с прежними номерами сценариев установки.
-      6) install_ztpanel_interactive ;;
+      6) install_orbit_interactive ;;
       10) vpn_edition_interactive ;;
       12) install_controller_interactive controller-only ;;
       *) log_warn "Неизвестный пункт меню: ${choice}" ;;
@@ -186,10 +186,10 @@ dispatch() {
       shift
       authorize_node "$@"
       ;;
-    ztpanel-install)
+    orbit-install|ztpanel-install)
       shift
-      [[ "$#" -eq 0 ]] || die "Команда ztpanel-install не принимает аргументы."
-      install_ztpanel_interactive
+      [[ "$#" -eq 0 ]] || die "Команда orbit-install не принимает аргументы."
+      install_orbit_interactive
       ;;
     moon)
       shift
