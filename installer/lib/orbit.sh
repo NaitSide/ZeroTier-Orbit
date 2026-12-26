@@ -230,6 +230,22 @@ restore_orbit() {
   wait_for_orbit
 }
 
+confirm_orbit_update() {
+  local current="$1" target="$2" prompt answer
+  [[ -t 0 ]] || return 1
+
+  prompt="$(menu_text \
+    "Обновить Orbit с ${current} до ${target}? Enter — обновить, n — отмена [Y/n]: " \
+    "Update Orbit from ${current} to ${target}? Enter to update, n to cancel [Y/n]: ")"
+  while IFS= read -r -p "$prompt" answer; do
+    case "$answer" in
+      ""|y|Y) return 0 ;;
+      n|N) return 1 ;;
+    esac
+  done
+  return 1
+}
+
 update_orbit() (
   set -euo pipefail
   local dir="${NAIT_ORBIT_CONTAINER_DIR}" target="${NAIT_ORBIT_VERSION}"
@@ -272,7 +288,7 @@ update_orbit() (
   [[ "$(run_sudo_quiet docker image inspect -f '{{.Id}}' "${old_image}")" == "${image_id}" ]] \
     || die "Тег предыдущей версии не соответствует запущенному образу. Проверьте Docker."
   echo "Панель временно остановится. Сохраню образ, конфигурацию и данные для отката в ${dir}/backups."
-  confirm "Обновить Orbit с ${current} до ${target}?" "N" || { log_info "Обновление отменено."; return 0; }
+  confirm_orbit_update "${current}" "${target}" || { log_info "Обновление отменено."; return 0; }
 
   run_sudo mkdir -m 0700 "${dir}/.updating" || die "Проверьте, не идёт ли уже обновление Orbit."
   finish_update() {
