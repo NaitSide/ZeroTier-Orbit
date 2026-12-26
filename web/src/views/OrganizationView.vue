@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { t } from '../i18n'
+import { organizationCounts, t } from '../i18n'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useToast } from 'primevue/usetoast'
@@ -179,7 +179,7 @@ function removeMember(member: OrgMember) {
       <div class="zp-page-header">
         <div>
           <h1>{{ org.name }}</h1>
-          <p class="zp-page-subtitle">{{ org.members.length }} members · {{ networks.length }} networks</p>
+          <p class="zp-page-subtitle">{{ organizationCounts(org.members.length, networks.length) }}</p>
         </div>
       </div>
 

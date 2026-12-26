@@ -5,7 +5,9 @@ import { useRouter } from 'vue-router'
 import { useToast } from 'primevue/usetoast'
 import { useConfirm } from 'primevue/useconfirm'
 import { api, errorMessage } from '../api/client'
-import Panel from 'primevue/panel'
+import AccordionPanel from 'primevue/accordionpanel'
+import AccordionHeader from 'primevue/accordionheader'
+import AccordionContent from 'primevue/accordioncontent'
 import Dialog from 'primevue/dialog'
 import { Copy } from '@lucide/vue'
 import NetworkActivity from '../components/NetworkActivity.vue'
@@ -200,21 +202,28 @@ function confirmDeleteNetwork() {
           </TabPanel>
 
           <TabPanel value="advanced">
-            <NetworkSettings :network-id="id" :network="network" @updated="load" />
-            <Panel :header="t('Network parameters')" toggleable collapsed>
-              <div class="zp-field">
-                <label>MTU</label>
-                <InputNumber :model-value="network.mtu" :use-grouping="false" fluid @update:model-value="(v) => patch({ mtu: v })" />
-              </div>
-              <div class="zp-field" style="margin-bottom: 0">
-                <label>{{ t('Multicast recipient limit') }}</label>
-                <InputNumber :model-value="network.multicastLimit" :use-grouping="false" fluid @update:model-value="(v) => patch({ multicastLimit: v })" />
-              </div>
-            </Panel>
-            <NetworkAdvanced :network="network" />
-            <Panel :header="t('Danger zone')" toggleable collapsed>
-              <Button :label="t('Delete network')" icon="pi pi-trash" severity="danger" outlined @click="confirmDeleteNetwork" />
-            </Panel>
+            <NetworkSettings :network-id="id" :network="network" @updated="load">
+              <AccordionPanel value="parameters">
+                <AccordionHeader>{{ t('Network parameters') }}</AccordionHeader>
+                <AccordionContent>
+                  <div class="zp-field">
+                    <label>MTU</label>
+                    <InputNumber :model-value="network.mtu" :use-grouping="false" fluid @update:model-value="(v) => patch({ mtu: v })" />
+                  </div>
+                  <div class="zp-field" style="margin-bottom: 0">
+                    <label>{{ t('Multicast recipient limit') }}</label>
+                    <InputNumber :model-value="network.multicastLimit" :use-grouping="false" fluid @update:model-value="(v) => patch({ multicastLimit: v })" />
+                  </div>
+                </AccordionContent>
+              </AccordionPanel>
+              <NetworkAdvanced :network="network" />
+              <AccordionPanel value="danger" class="danger-zone">
+                <AccordionHeader>{{ t('Danger zone') }}</AccordionHeader>
+                <AccordionContent>
+                  <Button :label="t('Delete network')" icon="pi pi-trash" severity="danger" outlined @click="confirmDeleteNetwork" />
+                </AccordionContent>
+              </AccordionPanel>
+            </NetworkSettings>
           </TabPanel>
         </TabPanels>
       </Tabs>
@@ -231,3 +240,8 @@ function confirmDeleteNetwork() {
     </template>
   </div>
 </template>
+
+<style scoped>
+.danger-zone { margin-top: 16px }
+.danger-zone :deep(.p-accordionheader) { color: var(--zp-remove-hover) }
+</style>

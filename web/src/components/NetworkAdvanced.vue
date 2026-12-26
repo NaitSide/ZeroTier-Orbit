@@ -1,17 +1,22 @@
 <script setup lang="ts">
 import { t } from '../i18n'
-import Panel from 'primevue/panel'
+import AccordionPanel from 'primevue/accordionpanel'
+import AccordionHeader from 'primevue/accordionheader'
+import AccordionContent from 'primevue/accordioncontent'
 
 defineProps<{ network: Record<string, any> }>()
 </script>
 
 <template>
-  <Panel :header="t('Advanced: raw controller data')" toggleable collapsed>
-    <p class="zp-page-subtitle" style="margin-top: 0">
-      {{ t('Raw data for troubleshooting. May contain secrets.') }}
-    </p>
-    <pre class="raw-json">{{ JSON.stringify(network, null, 2) }}</pre>
-  </Panel>
+  <AccordionPanel value="raw">
+    <AccordionHeader>{{ t('Advanced: raw controller data') }}</AccordionHeader>
+    <AccordionContent>
+      <p class="zp-page-subtitle" style="margin-top: 0">
+        {{ t('Raw data for troubleshooting. May contain secrets.') }}
+      </p>
+      <pre class="raw-json">{{ JSON.stringify(network, null, 2) }}</pre>
+    </AccordionContent>
+  </AccordionPanel>
 </template>
 
 <style scoped>

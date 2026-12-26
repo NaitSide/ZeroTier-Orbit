@@ -13,7 +13,11 @@ export const language = ref(saved === 'ru' || saved === 'en' ? saved : navigator
 document.documentElement.lang = language.value
 
 export function switchLanguage() {
-  language.value = language.value === 'ru' ? 'en' : 'ru'
+  setLanguage(language.value === 'ru' ? 'en' : 'ru')
+}
+
+export function setLanguage(next: 'ru' | 'en') {
+  language.value = next
   document.documentElement.lang = language.value
   try {
     localStorage.setItem(key, language.value)
@@ -48,6 +52,17 @@ const ru: Record<string, string> = {
   "Next": "Вперёд",
   "Set up a subnet": "Настроить подсеть",
   "Danger zone": "Опасные действия",
+  "Language": "Язык",
+  "Invalid username or password": "Неверный логин или пароль",
+  "Invalid request body": "Неверный формат запроса",
+  "Show password": "Показать пароль",
+  "Hide password": "Скрыть пароль",
+  "Last 100 changes made in Orbit": "Последние 100 изменений в Orbit",
+  "Nothing has happened yet.": "В журнале пока нет записей.",
+  "Could not load activity": "Не удалось загрузить журнал",
+  "When": "Дата и время",
+  "Action": "Действие",
+  "Detail": "Подробности",
   "In ZeroTier on your device, select Join Network and enter the network ID:": "В ZeroTier на устройстве выберите Join Network и введите ID сети:",
   "Then approve the request in the Members tab.": "Затем одобрите заявку во вкладке «Участники».",
   "Or grant access directly by Node ID": "Или сразу по Node ID",
@@ -126,6 +141,23 @@ const ru: Record<string, string> = {
   "No organizations yet": "Организаций пока нет",
   "Admin": "Управление",
   "Panel users": "Пользователи панели",
+  "created panel user": "Создан пользователь панели",
+  "reset password": "Сброшен пароль",
+  "deleted panel user": "Удалён пользователь панели",
+  "created network": "Создана сеть",
+  "updated network": "Обновлены настройки сети",
+  "deleted network": "Удалена сеть",
+  "updated member": "Обновлены параметры участника",
+  "removed member": "Участник удалён из сети",
+  "completed first-run setup": "Завершена первичная настройка",
+  "created organization": "Создана организация",
+  "deleted organization": "Удалена организация",
+  "added org member": "Участник добавлен в организацию",
+  "removed org member": "Участник удалён из организации",
+  "assigned network to organization": "Сеть добавлена в организацию",
+  "removed network from organization": "Сеть исключена из организации",
+  "created API token": "Создан токен API",
+  "revoked API token": "Отозван токен API",
   "Activity": "Журнал",
   "Could not load members": "Не удалось загрузить участников",
   "Could not update member": "Не удалось обновить участника",
@@ -209,4 +241,18 @@ const ru: Record<string, string> = {
 
 export function t(source: string): string {
   return language.value === 'ru' && Object.hasOwn(ru, source) ? ru[source]! : source
+}
+
+const ruPlurals = new Intl.PluralRules('ru')
+
+function countRu(n: number, one: string, few: string, many: string) {
+  const form = ruPlurals.select(n)
+  return n + ' ' + (form === 'one' ? one : form === 'few' ? few : many)
+}
+
+export function organizationCounts(members: number, networks: number) {
+  if (language.value === 'ru') {
+    return countRu(members, 'участник', 'участника', 'участников') + ' · ' + countRu(networks, 'сеть', 'сети', 'сетей')
+  }
+  return members + (members === 1 ? ' member' : ' members') + ' · ' + networks + (networks === 1 ? ' network' : ' networks')
 }

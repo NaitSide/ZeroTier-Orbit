@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { t } from '../i18n'
+import { language, setLanguage, t } from '../i18n'
+import { darkTheme, toggleTheme } from '../theme'
 import { ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
@@ -56,25 +57,76 @@ async function handleSubmit() {
 
       <div class="zp-field">
         <label for="password">{{ t('Password') }}</label>
-        <Password id="password" v-model="password" :feedback="false" toggle-mask fluid autocomplete="current-password" />
+        <Password input-id="password" v-model="password" :feedback="false" toggle-mask fluid autocomplete="current-password">
+          <template #showicon="{ toggleCallback }">
+            <button type="button" class="mask-toggle p-password-toggle-mask-icon" :aria-label="t('Show password')" @click="toggleCallback">
+              <i class="pi pi-eye" aria-hidden="true" />
+            </button>
+          </template>
+          <template #hideicon="{ toggleCallback }">
+            <button type="button" class="mask-toggle p-password-toggle-mask-icon" :aria-label="t('Hide password')" @click="toggleCallback">
+              <i class="pi pi-eye-slash" aria-hidden="true" />
+            </button>
+          </template>
+        </Password>
       </div>
 
       <Button type="submit" :label="t('Sign in')" :loading="loading" fluid />
     </form>
+    <div class="auth-controls">
+      <div role="group" :aria-label="t('Language')">
+        <button type="button" lang="ru" aria-label="Русский" :aria-pressed="language === 'ru'" @click="setLanguage('ru')">RU</button>
+        <span aria-hidden="true">|</span>
+        <button type="button" lang="en" aria-label="English" :aria-pressed="language === 'en'" @click="setLanguage('en')">EN</button>
+      </div>
+      <button type="button" :aria-label="darkTheme ? t('Light theme') : t('Dark theme')" @click="toggleTheme">
+        <i :class="darkTheme ? 'pi pi-sun' : 'pi pi-moon'" aria-hidden="true" />
+      </button>
+    </div>
   </div>
 </template>
 
 <style scoped>
 .auth-wrap {
   min-height: 100vh;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 20px;
+  min-height: 100dvh;
+  display: grid;
+  grid-template-rows: 1fr auto 1fr;
+  justify-items: center;
+  padding: 18px;
   background: var(--zp-bg);
 }
 
+.auth-controls, .auth-controls [role="group"] {
+  display: flex;
+  align-items: center;
+}
+.auth-controls {
+  grid-row: 3;
+  align-self: start;
+  margin-top: 10px;
+  gap: 6px;
+  color: var(--zp-text-muted);
+  font-size: 13px;
+}
+.auth-controls button {
+  display: grid;
+  place-items: center;
+  min-width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 6px;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+.auth-controls button[aria-pressed="true"] { color: var(--zp-text); font-weight: 700 }
+.auth-controls button:hover { color: var(--zp-text); background: var(--zp-border) }
+.auth-controls button:focus-visible { outline: 2px solid var(--p-primary-color) }
+
 .auth-card {
+  grid-row: 2;
   width: 100%;
   max-width: 360px;
   background: var(--zp-surface);
@@ -99,6 +151,14 @@ async function handleSubmit() {
   color: var(--zp-text-muted);
   font-size: 13px;
   margin: 0 0 22px;
+}
+
+.mask-toggle {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  cursor: pointer;
+  color: var(--zp-text-muted);
 }
 
 .auth-error {

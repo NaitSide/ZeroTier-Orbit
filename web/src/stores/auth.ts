@@ -29,7 +29,11 @@ export const useAuthStore = defineStore('auth', {
         this.mustChangePassword = data.mustChangePassword
         return { ok: true as const }
       } catch (err) {
-        return { ok: false as const, message: errorMessage(err, 'Could not log in') }
+        const reason = errorMessage(err)
+        const message = reason === 'invalid username or password' || reason === 'invalid credentials'
+          ? 'Invalid username or password'
+          : reason === 'invalid request body' ? 'Invalid request body' : 'Could not log in'
+        return { ok: false as const, message }
       }
     },
     async logout() {

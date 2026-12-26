@@ -11,7 +11,7 @@ const auth = useAuthStore()
 </script>
 
 <template>
-  <button v-if="route.meta.public || !auth.isAuthenticated" class="orbit-language" type="button" @click="switchLanguage"
+  <button v-if="route.name === 'setup'" class="orbit-language" type="button" @click="switchLanguage"
     :aria-label="language === 'ru' ? 'Switch to English' : 'Переключить на русский'">
     <i class="pi pi-globe" /> {{ language === 'ru' ? 'English' : 'Русский' }}
   </button>

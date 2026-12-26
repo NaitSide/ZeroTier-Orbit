@@ -1,7 +1,10 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
-import { useToast } from 'primevue/usetoast'
-import { api, errorMessage } from '../api/client'
+import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { isAxiosError } from 'axios'
+import { useRouter } from 'vue-router'
+import { useAuthStore } from '../stores/auth'
+import { language, t } from '../i18n'
+import { api } from '../api/client'
 import DataTable from 'primevue/datatable'
 import Column from 'primevue/column'
 import Button from 'primevue/button'
@@ -16,25 +19,41 @@ interface ActivityEntry {
   detail?: string
 }
 
-const toast = useToast()
+const router = useRouter()
+const auth = useAuthStore()
+const requests = new AbortController()
+const failed = ref(false)
 const entries = ref<ActivityEntry[]>([])
 const loading = ref(true)
 
 async function load() {
   loading.value = true
+  failed.value = false
   try {
-    const { data } = await api.get<ActivityEntry[]>('/activity?limit=100')
+    const { data } = await api.get<ActivityEntry[]>('/activity?limit=100', { signal: requests.signal })
     entries.value = data
   } catch (err) {
-    toast.add({ severity: 'error', summary: 'Could not load activity', detail: errorMessage(err), life: 5000 })
+    if (requests.signal.aborted) return
+    if (isAxiosError(err) && err.response?.status === 401) {
+      auth.username = null
+      await router.replace({ name: 'login', query: { redirect: router.currentRoute.value.fullPath } })
+      return
+    }
+    failed.value = true
   } finally {
     loading.value = false
   }
 }
 onMounted(load)
+onBeforeUnmount(() => requests.abort())
+
+function actionLabel(action: string) {
+  const label = t(action)
+  return label.charAt(0).toUpperCase() + label.slice(1)
+}
 
 function formatTime(iso: string) {
-  return new Date(iso).toLocaleString()
+  return new Date(iso).toLocaleString(language.value === 'ru' ? 'ru-RU' : 'en-GB')
 }
 </script>
 
@@ -42,30 +61,33 @@ function formatTime(iso: string) {
   <div class="zp-page">
     <div class="zp-page-header">
       <div>
-        <h1>Activity</h1>
-        <p class="zp-page-subtitle">Last 100 changes made in Orbit</p>
+        <h1>{{ t('Activity') }}</h1>
+        <p class="zp-page-subtitle">{{ t('Last 100 changes made in Orbit') }}</p>
       </div>
-      <Button icon="pi pi-refresh" text rounded aria-label="Refresh" @click="load" />
+      <Button icon="pi pi-refresh" text rounded :aria-label="t('Refresh')" :disabled="loading" @click="load" />
     </div>
 
     <div class="zp-card" style="padding: 0">
       <div v-if="loading" style="padding: 20px">
         <Skeleton height="1.8rem" v-for="i in 6" :key="i" style="margin-bottom: 8px" />
       </div>
+      <div v-else-if="failed" class="zp-empty" role="alert">{{ t('Could not load activity') }}</div>
       <div v-else-if="entries.length === 0" class="zp-empty">
         <i class="pi pi-history" style="font-size: 26px; opacity: 0.4" />
-        <p>Nothing has happened yet.</p>
+        <p>{{ t('Nothing has happened yet.') }}</p>
       </div>
       <DataTable v-else :value="entries" size="small">
-        <Column header="When" style="width: 170px">
+        <Column :header="t('When')" style="width: 170px">
           <template #body="{ data }"><span class="zp-mono" style="font-size: 12px">{{ formatTime(data.time) }}</span></template>
         </Column>
-        <Column field="user" header="User">
+        <Column field="user" :header="t('User')">
           <template #body="{ data }"><Tag severity="secondary" :value="data.user" /></template>
         </Column>
-        <Column field="action" header="Action" />
-        <Column field="target" header="Target" />
-        <Column field="detail" header="Detail">
+        <Column field="action" :header="t('Action')">
+          <template #body="{ data }">{{ actionLabel(data.action) }}</template>
+        </Column>
+        <Column field="target" :header="language === 'ru' ? 'Объект' : 'Target'" />
+        <Column field="detail" :header="t('Detail')">
           <template #body="{ data }"><span class="zp-mono" style="font-size: 12px">{{ data.detail }}</span></template>
         </Column>
       </DataTable>

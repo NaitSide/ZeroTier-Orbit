@@ -248,5 +248,6 @@ function removeAuthToken(token: string) {
         </div>
       </AccordionContent>
     </AccordionPanel>
+    <slot />
   </Accordion>
 </template>
