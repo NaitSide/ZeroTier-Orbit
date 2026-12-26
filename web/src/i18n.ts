@@ -83,7 +83,7 @@ const ru: Record<string, string> = {
   "Loading…": "Загрузка…",
   "A Moon helps devices find each other. It does not grant network access.": "Луна помогает устройствам находить друг друга. Доступ к сети выдаётся отдельно.",
   "Could not load Moon data. Check the Orbit installation.": "Не удалось загрузить данные Луны. Проверьте установку Orbit.",
-  "No Moon file available. On the controller, open installer → 3 → 1, then refresh this page.": "Файл Луны недоступен. На контроллере откройте установщик → 3 → 1, затем обновите эту страницу.",
+  "No Moon file available. On the controller, open installer → 4 → 1, then refresh this page.": "Файл Луны недоступен. На контроллере откройте установщик → 4 → 1, затем обновите эту страницу.",
   "Moon address (IP:port)": "Адрес Луны (IP:порт)",
   "Download .moon": "Скачать файл .moon",
   "Connect a device to a Moon": "Как подключить устройство к Луне",

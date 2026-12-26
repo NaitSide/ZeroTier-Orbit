@@ -57,64 +57,83 @@ Orbit
 EOF
 }
 
+menu_text() {
+  if [[ "${ORBIT_LANG:-ru}" == en ]]; then
+    printf '%s' "$2"
+  else
+    printf '%s' "$1"
+  fi
+}
+
 advanced_menu() {
   local choice
   while true; do
-    cat <<'EOF'
+    cat <<EOF
 
-Дополнительные настройки
+$(menu_text "Дополнительные настройки" "Advanced settings")
 
-1) Настроить Moon на контроллере или клиенте
-2) Настроить этот сервер как шлюз в интернет
-3) VPN Edition — настроить VPN с нуля
+1) $(menu_text "Настроить Moon на контроллере или клиенте" "Set up Moon on the controller or client")
+2) $(menu_text "Настроить этот сервер как шлюз в интернет" "Use this server as an internet gateway")
+3) $(menu_text "VPN Edition — настроить VPN с нуля" "VPN Edition — set up a VPN from scratch")
 
-0) Назад
+0) $(menu_text "Назад" "Back")
 
 EOF
-    choice="$(read_user_input "Выберите пункт [0-3]: ")"
+    choice="$(read_user_input "$(menu_text 'Выберите пункт' 'Choose an option') [0-3]: ")"
     case "${choice}" in
       1) configure_moon_interactive ;;
       2) configure_gateway_interactive ;;
       3) vpn_edition_interactive ;;
       0) return 0 ;;
-      *) log_warn "Неизвестный пункт меню: ${choice}" ;;
+      *) log_warn "$(menu_text 'Неизвестный пункт меню' 'Unknown option'): ${choice}" ;;
     esac
   done
 }
 
+show_connection_steps() {
+  cat <<EOF
+
+1. $(menu_text "Установите ZeroTier One на устройство." "Install ZeroTier One on the device.")
+2. $(menu_text "Выберите Join Network и введите ID сети из Orbit." "Select Join Network and enter the network ID from Orbit.")
+   $(menu_text "Или выполните в терминале, заменив NETWORK_ID на ID сети:" "Or run this command, replacing NETWORK_ID with the network ID:")
+   zerotier-cli join NETWORK_ID
+3. $(menu_text "Для частной сети одобрите заявку в Orbit на вкладке «Участники»." "For a private network, approve the request in the Members tab in Orbit.")
+
+EOF
+}
+
+wait_for_menu() {
+  read_user_input "$(menu_text 'Нажмите Enter, чтобы вернуться в меню.' 'Press Enter to return to the menu.')" >/dev/null
+}
+
 interactive_menu() {
-  local choice controller_action client_action controller_found
+  local choice client_action controller_found
   while true; do
     controller_found=no
-    controller_action="Установить 'ZeroTier Controller' + Orbit"
-    client_action="Установить 'ZeroTier Client' для подключения к существующей сети"
+    client_action="$(menu_text 'Установить клиент ZeroTier и подключить устройство' 'Install ZeroTier and connect this device')"
     if is_zerotier_installed; then
-      client_action="Подключить этот узел к сети ZeroTier"
       if is_controller_host; then
         controller_found=yes
-        client_action="Как подключить устройство к сети ZeroTier"
-        controller_action="Установить Orbit для существующего контроллера ZeroTier"
-        if orbit_container_exists; then
-          controller_action="Установить / обновить Orbit"
-        fi
+        client_action="$(menu_text 'Как подключить устройство' 'How to connect a device')"
+      else
+        client_action="$(menu_text 'Подключить это устройство к сети' 'Connect this device to a network')"
       fi
     fi
 
     cat <<EOF
 
 ----------------------------------------
-Orbit v${NAIT_ZTR_INSTALLER_VERSION}
+ZeroTier Orbit v${NAIT_ZTR_INSTALLER_VERSION}
 
-1) ${controller_action}
+1) $(menu_text "Установить/обновить Orbit" "Install/update Orbit")
 2) ${client_action}
+3) $(menu_text "Проверить статус" "Check status")
+4) $(menu_text "Дополнительные настройки" "Advanced settings")
 
-3) Дополнительные настройки
-4) Проверить статус
-
-0) Выход
+0) $(menu_text "Выход" "Exit")
 
 EOF
-    choice="$(read_user_input "Выберите пункт [0-4]: ")"
+    choice="$(read_user_input "$(menu_text 'Выберите пункт' 'Choose an option') [0-4]: ")"
     case "${choice}" in
       1)
         if [[ "${controller_found}" == yes ]]; then
@@ -125,20 +144,20 @@ EOF
         ;;
       2)
         if [[ "${controller_found}" == yes ]]; then
-          echo "На устройстве, которое хотите подключить, запустите установщик и выберите пункт 2."
-          echo "Введите Network ID из Orbit, затем одобрите устройство в разделе «Участники»."
+          show_connection_steps
         else
           join_network_interactive install-if-missing
         fi
+        wait_for_menu
         ;;
-      3) advanced_menu ;;
-      4) show_status ;;
+      3) show_status; wait_for_menu ;;
+      4) advanced_menu ;;
       0|11) return 0 ;;
       # Совместимость с прежними номерами сценариев установки.
       6) install_orbit_interactive ;;
       10) vpn_edition_interactive ;;
       12) install_controller_interactive controller-only ;;
-      *) log_warn "Неизвестный пункт меню: ${choice}" ;;
+      *) log_warn "$(menu_text 'Неизвестный пункт меню' 'Unknown option'): ${choice}" ;;
     esac
   done
 }

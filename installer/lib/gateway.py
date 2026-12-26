@@ -177,7 +177,7 @@ def plan(nwid, wan=None):
         if local.get('status') != 'OK':
             raise GatewayError(f'Сеть имеет статус {local.get("status", "UNKNOWN")}. Проверьте одобрение, Controller и Moon.')
         if not any(a.split('/')[0] == address for a in local.get('assignedAddresses', [])):
-            raise GatewayError(f'На удалённом Controller закрепите за этим узлом {address}; затем повторите настройку шлюза (3 → 2).')
+            raise GatewayError(f'На удалённом Controller закрепите за этим узлом {address}; затем повторите настройку шлюза (4 → 2).')
     zt_interface = (local or {}).get('portDeviceName')
     if zt_interface:
         interface_name(zt_interface)
@@ -217,7 +217,7 @@ def ensure_default_route(p, replace_default=False):
     if previous == [desired]:
         return None
     if previous and not replace_default:
-        raise GatewayError('В сети уже задан другой маршрут по умолчанию. Подтвердите его замену при настройке шлюза (3 → 2).')
+        raise GatewayError('В сети уже задан другой маршрут по умолчанию. Подтвердите его замену при настройке шлюза (4 → 2).')
     change = {'before': previous, 'installed': desired}
     try:
         api(path, {'routes': [r for r in routes if r.get('target') != '0.0.0.0/0'] + [desired]})
@@ -357,7 +357,7 @@ def disable():
 def apply(nwid, wan=None, replace=False, replace_default=False):
     p = plan(nwid, wan)
     if p['default_conflict'] and not replace_default:
-        raise GatewayError('В сети уже задан другой маршрут по умолчанию. Подтвердите его замену при настройке шлюза (3 → 2).')
+        raise GatewayError('В сети уже задан другой маршрут по умолчанию. Подтвердите его замену при настройке шлюза (4 → 2).')
     previous = load_state()
     if previous:
         same = all(previous[k] == p[k] for k in ('network', 'subnet', 'gateway', 'wan_interface'))

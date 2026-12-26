@@ -107,7 +107,7 @@ create_network_interactive() {
 - Адрес сети (CIDR): ${network_cidr}
 - Адрес для будущего шлюза: ${controller_ip} (зарезервирован)
 - Автоматический пул адресов: $(python3 -c 'import ipaddress,sys; print(ipaddress.IPv4Address(sys.argv[1])+1)' "${controller_ip}")–$(last_usable_ip_from_cidr "${network_cidr}")
-- Подключение текущего VPS и настройка шлюза: отдельно, пункт 3 → 2
+- Подключение текущего VPS и настройка шлюза: отдельно, пункт 4 → 2
 - Сеть: private
 
 EOF
@@ -139,7 +139,7 @@ create_network() {
 - Имя: ${network_name}
 - Адрес сети: ${network_cidr}
 - Зарезервированный адрес будущего шлюза: ${controller_ip}
-- Узел к сети пока не подключён. Для шлюза выберите пункт 3 → 2.
+- Узел к сети пока не подключён. Для шлюза выберите пункт 4 → 2.
 
 EOF
 }

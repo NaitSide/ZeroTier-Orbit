@@ -96,7 +96,7 @@ configure_gateway_interactive() {
   local state choice message command_name
   for command_name in python3 jq; do
     if ! command -v "${command_name}" >/dev/null 2>&1; then
-      log_error "Для мастера шлюза требуется ${command_name}. Установите зависимости, затем повторите пункт 3 → 2."
+      log_error "Для мастера шлюза требуется ${command_name}. Установите зависимости, затем повторите пункт 4 → 2."
       return 0
     fi
   done

@@ -239,15 +239,15 @@ update_orbit() (
   # Compose identifies an existing container by its service key. Keep it on upgrade.
   service="$(orbit_inspect '{{index .Config.Labels "com.docker.compose.service"}}')"
   [[ "$service" == orbit || "$service" == ztpanel ]] \
-    || die "Неизвестный сервис Compose. Проверьте статус (пункт 4)."
+    || die "Неизвестный сервис Compose. Проверьте статус (пункт 3)."
   [[ "$(orbit_inspect '{{index .Config.Labels "com.naitlab.component"}}')" == "$service" ]] \
-    || die "Контейнер не принадлежит Orbit. Проверьте статус (пункт 4)."
+    || die "Контейнер не принадлежит Orbit. Проверьте статус (пункт 3)."
   current="$(orbit_inspect '{{index .Config.Labels "com.naitlab.version"}}')"
   [[ "${current}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] \
-    || die "Не удалось определить версию Orbit. Проверьте статус (пункт 4)."
+    || die "Не удалось определить версию Orbit. Проверьте статус (пункт 3)."
   log_info "Установленная версия Orbit: ${current}. Версия в установщике: ${target}."
   [[ "$(orbit_inspect '{{.State.Running}}')" == true ]] && orbit_local_only && orbit_healthy \
-    || die "Проверьте состояние Orbit и привязку порта через пункт 4."
+    || die "Проверьте состояние Orbit и привязку порта через пункт 3."
   if dpkg --compare-versions "${current}" eq "${target}"; then
     log_info "Orbit ${current} работает. Обновление не требуется."
     return 0
@@ -264,7 +264,7 @@ update_orbit() (
     && "$(orbit_inspect '{{range .Mounts}}{{if eq .Destination "/data"}}{{.Source}}{{end}}{{end}}')" == "${dir}/data" \
     && "$(orbit_inspect '{{.Config.Image}}')" == "${old_image}" \
     && "$(orbit_inspect '{{.Config.User}}')" == "$1" ]] \
-    || die "Пути, образ или пользователь контейнера отличаются от штатной установки. Проверьте пункт 4."
+    || die "Пути, образ или пользователь контейнера отличаются от штатной установки. Проверьте пункт 3."
   run_sudo_quiet test -f "${compose}" && run_sudo_quiet test -d "${dir}/data" \
     || die "Не найдены конфигурация или данные Orbit."
   run_sudo_quiet grep -Fxq "    image: ${old_image}" "${compose}" || die "Проверьте образ в ${compose}."
