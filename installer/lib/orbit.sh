@@ -234,9 +234,12 @@ confirm_orbit_update() {
   local current="$1" target="$2" prompt answer
   [[ -t 0 ]] || return 1
 
-  prompt="$(menu_text \
-    "Обновить Orbit с ${current} до ${target}? Enter — обновить, n — отмена [Y/n]: " \
-    "Update Orbit from ${current} to ${target}? Enter to update, n to cancel [Y/n]: ")"
+  echo
+  echo "$(menu_text 'Панель временно остановится.' 'The panel will stop temporarily.')"
+  echo "$(menu_text 'Бэкап будет здесь' 'Backup location') — ${NAIT_ORBIT_CONTAINER_DIR}/backups"
+  echo
+  echo "$(menu_text "Обновить Orbit с ${current} до ${target} ?" "Update Orbit from ${current} to ${target} ?")"
+  prompt="$(menu_text 'Enter — обновить, N — отмена [Y/n]: ' 'Enter to update, N to cancel [Y/n]: ')"
   while IFS= read -r -p "$prompt" answer; do
     case "$answer" in
       ""|y|Y) return 0 ;;
@@ -287,7 +290,6 @@ update_orbit() (
   run_sudo_quiet grep -Fxq "      com.naitlab.version: \"${current}\"" "${compose}" || die "Проверьте версию в ${compose}."
   [[ "$(run_sudo_quiet docker image inspect -f '{{.Id}}' "${old_image}")" == "${image_id}" ]] \
     || die "Тег предыдущей версии не соответствует запущенному образу. Проверьте Docker."
-  echo "Панель временно остановится. Сохраню образ, конфигурацию и данные для отката в ${dir}/backups."
   confirm_orbit_update "${current}" "${target}" || { log_info "Обновление отменено."; return 0; }
 
   run_sudo mkdir -m 0700 "${dir}/.updating" || die "Проверьте, не идёт ли уже обновление Orbit."
