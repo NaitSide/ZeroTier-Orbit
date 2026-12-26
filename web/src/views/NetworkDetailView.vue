@@ -170,7 +170,7 @@ function confirmDeleteNetwork() {
         </div>
       </div>
 
-      <Tabs v-model:value="tab">
+      <Tabs class="zp-section-tabs" v-model:value="tab">
         <TabList scrollable>
           <Tab value="overview">{{ t('Overview') }}</Tab>
           <Tab value="members">{{ t('Members') }}</Tab>

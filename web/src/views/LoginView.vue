@@ -122,6 +122,13 @@ async function handleSubmit() {
   cursor: pointer;
 }
 .auth-controls button[aria-pressed="true"] { color: var(--zp-text); font-weight: 700 }
+.auth-controls button[lang] {
+  min-width: 30px;
+  height: 26px;
+  padding: 0;
+  margin-inline: 3px;
+  border-radius: 5px;
+}
 .auth-controls button:hover { color: var(--zp-text); background: var(--zp-border) }
 .auth-controls button:focus-visible { outline: 2px solid var(--p-primary-color) }
 

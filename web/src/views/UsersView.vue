@@ -1,5 +1,9 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import Skeleton from 'primevue/skeleton'
+import { isAxiosError } from 'axios'
+import { useRouter } from 'vue-router'
+import { t } from '../i18n'
+import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { useToast } from 'primevue/usetoast'
 import { useConfirm } from 'primevue/useconfirm'
 import { api, errorMessage } from '../api/client'
@@ -18,6 +22,9 @@ interface PanelUser {
   mustChangePassword: boolean
 }
 
+const router = useRouter()
+const requests = new AbortController()
+onBeforeUnmount(() => requests.abort())
 const toast = useToast()
 const confirm = useConfirm()
 const auth = useAuthStore()
@@ -39,10 +46,16 @@ const resetting = ref(false)
 async function load() {
   loading.value = true
   try {
-    const { data } = await api.get<PanelUser[]>('/users')
+    const { data } = await api.get<PanelUser[]>('/users', { signal: requests.signal })
     users.value = data
   } catch (err) {
-    toast.add({ severity: 'error', summary: 'Could not load users', detail: errorMessage(err), life: 5000 })
+    if (requests.signal.aborted || !auth.isAuthenticated) return
+    if (isAxiosError(err) && err.response?.status === 401) {
+      auth.username = null
+      await router.replace({ name: 'login', query: { redirect: router.currentRoute.value.fullPath } })
+      return
+    }
+    toast.add({ severity: 'error', summary: t('Could not load users'), detail: errorMessage(err), life: 5000 })
   } finally {
     loading.value = false
   }
@@ -120,7 +133,10 @@ function confirmDelete(user: PanelUser) {
     </div>
 
     <div class="zp-card" style="padding: 0">
-      <DataTable :value="users" :loading="loading">
+      <div v-if="loading && !users.length" role="status" :aria-label="t('Loading…')" style="padding: 16px">
+        <Skeleton height="2.4rem" />
+      </div>
+      <DataTable v-else :value="users" :aria-busy="loading">
         <Column field="name" header="Username" />
         <Column header="Status">
           <template #body="{ data }">

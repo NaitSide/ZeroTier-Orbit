@@ -18,10 +18,10 @@ const auth = useAuthStore()
   <Toast position="top-right" />
   <ConfirmDialog />
 
-  <template v-if="route.meta.public || !auth.isAuthenticated">
+  <template v-if="route.meta.public">
     <router-view />
   </template>
-  <AppShell v-else>
+  <AppShell v-else-if="auth.isAuthenticated">
     <router-view :key="['organization', 'network-detail'].includes(String(route.name)) ? route.path : undefined" />
   </AppShell>
 </template>

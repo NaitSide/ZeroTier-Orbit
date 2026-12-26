@@ -135,6 +135,34 @@ body {
   flex: 1;
 }
 
+.zp-section-tabs {
+  --p-tabs-tablist-background: transparent;
+  --p-tabs-tab-background: transparent;
+  --p-tabs-tab-active-background: transparent;
+  --p-tabs-tab-hover-background: transparent;
+  --p-tabs-tabpanel-background: transparent;
+  --p-tabs-tabpanel-padding: 16px 0 0;
+}
+
+.zp-section-tabs .p-accordion {
+  border: 1px solid var(--zp-border);
+  border-radius: var(--zp-radius);
+  overflow: hidden;
+  background: var(--zp-surface);
+}
+
+.zp-page .p-skeleton {
+  animation: zp-placeholder 120ms ease-out 180ms backwards;
+}
+.zp-page .p-skeleton::after { animation: none; }
+@keyframes zp-placeholder {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .zp-page .p-skeleton { animation: none; }
+}
+
 .zp-card {
   background: var(--zp-surface);
   border: 1px solid var(--zp-border);

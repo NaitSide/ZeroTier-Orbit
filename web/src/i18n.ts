@@ -80,6 +80,7 @@ const ru: Record<string, string> = {
   "Enter a private IPv4 address, for example 10.143.0.0.": "Введите частный IPv4-адрес, например 10.143.0.0.",
   "Apply subnet": "Применить настройки подсети",
   "Refresh": "Обновить",
+  "Could not load users": "Не удалось загрузить пользователей",
   "Loading…": "Загрузка…",
   "A Moon helps devices find each other. It does not grant network access.": "Луна помогает устройствам находить друг друга. Доступ к сети выдаётся отдельно.",
   "Could not load Moon data. Check the Orbit installation.": "Не удалось загрузить данные Луны. Проверьте установку Orbit.",

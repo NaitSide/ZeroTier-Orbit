@@ -183,7 +183,7 @@ function removeMember(member: OrgMember) {
         </div>
       </div>
 
-      <Tabs value="networks">
+      <Tabs class="zp-section-tabs" value="networks">
         <TabList>
           <Tab value="networks">{{ t('Networks') }}</Tab>
           <Tab value="members">{{ t('Members') }}</Tab>
