@@ -22,7 +22,7 @@ const auth = useAuthStore()
     <router-view />
   </template>
   <AppShell v-else>
-    <router-view :key="route.name === 'organization' ? route.path : undefined" />
+    <router-view :key="['organization', 'network-detail'].includes(String(route.name)) ? route.path : undefined" />
   </AppShell>
 </template>
 
@@ -40,7 +40,7 @@ const auth = useAuthStore()
   border: 1px solid #cbd5e1;
   border-radius: 20px;
   font: inherit;
-  color: #1d4ed8;
+  color: var(--p-primary-700);
   cursor: pointer;
 }
 .orbit-language:hover { background: #eff6ff; }

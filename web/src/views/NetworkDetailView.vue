@@ -7,6 +7,8 @@ import { useConfirm } from 'primevue/useconfirm'
 import { api, errorMessage } from '../api/client'
 import Panel from 'primevue/panel'
 import Dialog from 'primevue/dialog'
+import { Copy } from '@lucide/vue'
+import NetworkActivity from '../components/NetworkActivity.vue'
 import CopyValue from '../components/CopyValue.vue'
 import SubnetSettings from '../components/SubnetSettings.vue'
 import Tabs from 'primevue/tabs'
@@ -41,6 +43,16 @@ const invite = ref(false)
 const address = ref('')
 const adding = ref(false)
 const members = ref<InstanceType<typeof NetworkMembers>>()
+
+async function copyNetworkId() {
+  if (!network.value?.nwid) return
+  try {
+    await navigator.clipboard.writeText(network.value.nwid)
+    toast.add({ severity: 'success', summary: t('Network ID copied'), life: 2200 })
+  } catch {
+    toast.add({ severity: 'warn', summary: t('Select and copy the text manually.'), life: 4000 })
+  }
+}
 
 async function addMember() {
   const node = address.value.trim().toLowerCase()
@@ -140,14 +152,19 @@ function confirmDeleteNetwork() {
             <Button icon="pi pi-pencil" text rounded size="small" :aria-label="t('Rename network')" @click="startEditName" />
           </div>
           <div v-else class="zp-row">
-            <InputText v-model="nameDraft" size="small" @keyup.enter="saveName" />
+            <InputText v-model="nameDraft" style="height: 44px; min-width: 0; width: min(230px, 50vw)" @keyup.enter="saveName" />
             <Button icon="pi pi-check" :loading="savingName" rounded size="small" :aria-label="t('Save name')" @click="saveName" />
             <Button icon="pi pi-times" text rounded size="small" :aria-label="t('Cancel rename')" @click="editingName = false" />
           </div>
-          <p class="zp-page-subtitle zp-mono">{{ network.nwid }}</p>
+          <div class="zp-row zp-page-subtitle" style="gap: 2px">
+            <span class="zp-mono" style="user-select: all">{{ network.nwid }}</span>
+            <Button text rounded :aria-label="t('Copy network ID')" :title="t('Copy network ID')" @click="copyNetworkId">
+              <template #icon><Copy :size="16" aria-hidden="true" /></template>
+            </Button>
+          </div>
         </div>
         <div class="zp-actions">
-          <Tag :severity="network.private ? 'info' : 'warn'" :value="network.private ? t('Private') : t('Public')" />
+          <Tag :severity="network.private ? 'success' : 'warn'" :value="network.private ? t('Private') : t('Public')" />
         </div>
       </div>
 
@@ -173,10 +190,7 @@ function confirmDeleteNetwork() {
               </div>
             </div>
 
-            <div class="zp-card">
-              <p class="zp-card-title">{{ t('Network activity') }}</p>
-              <p class="zp-page-subtitle"><i class="pi pi-chart-line" /> {{ t('Activity history is not available yet.') }}</p>
-            </div>
+            <NetworkActivity :key="id" :network-id="id" :controller-address="controllerAddress" @members="tab = 'members'" />
             <Button v-if="!network.ipAssignmentPools?.length" :label="t('Set up a subnet')" icon="pi pi-arrow-right" @click="tab = 'settings'" />
           </TabPanel>
 

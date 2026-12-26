@@ -1,17 +1,20 @@
 <script setup lang="ts">
 import { t } from '../i18n'
+import { peerStatus, type Peer } from './peerStatus'
 import { computed } from 'vue'
 
 const props = defineProps<{
-  peer?: { latency?: number; versionMajor?: number; version?: string } | null
+  peer?: Peer | null
   isController?: boolean
 }>()
 
 const status = computed(() => {
-  if (props.isController) return { label: t('Controller'), cls: 'controller' }
-  if (!props.peer || props.peer.versionMajor === -1) return { label: t('Offline'), cls: 'offline' }
-  if (props.peer.latency === -1) return { label: t('Relay'), cls: 'relay' }
-  return { label: `${t('Online')} · ${props.peer.latency}ms`, cls: 'online' }
+  const cls = peerStatus(props.peer, props.isController)
+  if (cls === 'controller') return { label: t('Controller'), cls }
+  if (cls === 'offline') return { label: t('Offline'), cls }
+  if (cls === 'relay') return { label: t('Relay'), cls }
+  const ms = props.peer?.latency
+  return { label: ms == null ? t('Online') : t('Online') + ' · ' + ms + ' ' + t('ms'), cls }
 })
 </script>
 
@@ -39,5 +42,5 @@ const status = computed(() => {
 .online { background: #eafbf0; color: #16a34a; }
 .relay { background: #fff7e6; color: #d97706; }
 .offline { background: #fdecec; color: #dc2626; }
-.controller { background: #eaf1ff; color: #2563eb; }
+.controller { background: #ecfdf5; color: #047857; }
 </style>

@@ -247,7 +247,7 @@ function removeMember(member: OrgMember) {
     <Dialog v-model:visible="createNetOpen" :header="t('Add network')" modal style="width: min(420px, 92vw)">
       <div class="zp-field">
         <label for="newNetName">{{ t('Network name') }}</label>
-        <InputText id="newNetName" v-model="newNetName" fluid autofocus />
+        <InputText id="newNetName" v-model="newNetName" fluid autofocus :placeholder="t('e.g. sample_net')" />
       </div>
       <div class="zp-row" style="justify-content: flex-end; margin-top: 10px">
         <Button :label="t('Cancel')" severity="secondary" outlined @click="createNetOpen = false" />

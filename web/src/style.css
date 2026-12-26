@@ -191,6 +191,26 @@ body {
   min-height: 38px;
 }
 
+/* Keep rounded buttons square and preserve the touch target. */
+.p-button.p-button-icon-only.p-button-rounded {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+}
+
+/* Fade the whole toast without collapsing the text during dismissal. */
+.p-toast .p-toast-message-enter-active,
+.p-toast .p-toast-message-leave-active {
+  animation: none;
+  transition: opacity 150ms ease;
+}
+.p-toast .p-toast-message-enter-from,
+.p-toast .p-toast-message-leave-to { opacity: 0 }
+.p-toast .p-toast-message-leave-to .p-toast-message-content {
+  padding: var(--p-toast-content-padding);
+}
+.p-toast.p-toast-top-right { max-width: calc(100vw - 40px) }
+
 .p-dialog {
   max-width: 94vw;
 }

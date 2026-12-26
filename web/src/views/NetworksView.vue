@@ -138,7 +138,7 @@ function openNetwork(network: NetworkSummary) {
     <Dialog v-model:visible="createDialogOpen" :header="t('Add network')" modal style="width: min(420px, 92vw)">
       <div class="zp-field">
         <label for="newNetworkName">{{ t('Network name') }}</label>
-        <InputText id="newNetworkName" v-model="newNetworkName" fluid autofocus :placeholder="t('e.g. cartorios-vpn')" />
+        <InputText id="newNetworkName" v-model="newNetworkName" fluid autofocus :placeholder="t('e.g. sample_net')" />
       </div>
       <div class="zp-row" style="justify-content: flex-end; margin-top: 18px">
         <Button :label="t('Cancel')" severity="secondary" outlined @click="createDialogOpen = false" />

@@ -10,7 +10,7 @@ const props = defineProps<{ network: Record<string, any>; networkId: string }>()
 const emit = defineEmits<{ updated: [data: Record<string, any>]; manual: [] }>()
 const toast = useToast()
 const saving = ref(false)
-const suggestions = ['10.21.0.0', '10.77.0.0', '172.22.0.0', '192.168.88.0']
+const suggestions = ['10.143.0.0', '10.186.0.0', '172.27.0.0', '192.168.164.0']
 const address = ref(suggestions[0]!)
 const prefix = ref(24)
 
@@ -76,8 +76,16 @@ async function apply() {
     <p class="zp-card-title">{{ t('IPv4 subnet') }}</p>
     <template v-if="current.configured">
       <p>{{ t('This network already has IPv4 settings. Edit them in Advanced.') }}</p>
-      <p v-for="r in current.routes" :key="r.target">{{ r.target }} {{ r.via ? '→ ' + r.via : '' }}</p>
-      <p v-for="p in current.pools" :key="p.ipRangeStart">{{ p.ipRangeStart }} – {{ p.ipRangeEnd }}</p>
+      <div class="addresses">
+        <div v-for="r in current.routes" :key="r.target">
+          <span>{{ t('Route') }}</span>
+          <strong class="zp-mono">{{ r.target }} {{ r.via ? '→ ' + r.via : '' }}</strong>
+        </div>
+        <div v-for="p in current.pools" :key="p.ipRangeStart">
+          <span>{{ t('Address range') }}</span>
+          <strong class="zp-mono">{{ p.ipRangeStart }} – {{ p.ipRangeEnd }}</strong>
+        </div>
+      </div>
       <p>{{ network.v4AssignMode?.zt ? t('Automatic assignment enabled') : t('Automatic assignment disabled') }}</p>
       <Button outlined :label="t('Advanced')" @click="emit('manual')" />
     </template>
@@ -95,16 +103,35 @@ async function apply() {
       </div>
       <div aria-live="polite">
         <template v-if="preview">
-          <strong>{{ preview.target }}</strong>
-          <p>{{ t('Automatic addresses') }} · {{ preview.pool.ipRangeStart }} – {{ preview.pool.ipRangeEnd }} ({{ preview.count }})</p>
-          <p class="zp-page-subtitle">{{ preview.gateway }} · {{ t('Reserved for a gateway. Orbit will add the route and enable automatic IPv4 assignment.') }}</p>
+          <div class="addresses">
+            <div><span>{{ t('IPv4 subnet') }}</span><strong class="zp-mono">{{ preview.target }}</strong></div>
+            <div>
+              <span>{{ t('Automatic addresses') }} ({{ preview.count }})</span>
+              <strong class="zp-mono">{{ preview.pool.ipRangeStart }} – {{ preview.pool.ipRangeEnd }}</strong>
+            </div>
+            <div><span>{{ t('Reserved for the gateway') }}</span><span class="zp-mono">{{ preview.gateway }}</span></div>
+          </div>
+          <small>{{ t('Orbit will add the route and enable automatic IPv4 assignment.') }}</small>
         </template>
-        <p v-else>{{ t('Enter a private IPv4 address, for example 10.21.0.0.') }}</p>
+        <p v-else>{{ t('Enter a private IPv4 address, for example 10.143.0.0.') }}</p>
       </div>
       <Button style="margin-top: 18px" :label="t('Apply subnet')" :disabled="!preview" :loading="saving" @click="apply" />
     </template>
   </div>
 </template>
 <style scoped>
+.addresses {
+  display: grid;
+  gap: 5px;
+  margin: 18px 0 10px;
+  line-height: 1.5;
+}
+.addresses > div { display: grid; grid-template-columns: minmax(210px, 34%) 1fr; gap: 8px }
+.addresses > div > :first-child, small { color: var(--zp-text-muted); font-size: 13px }
+.zp-mono { color: var(--p-primary-700); overflow-wrap: anywhere }
+@media (max-width: 800px) {
+  .addresses > div { grid-template-columns: 1fr; gap: 2px }
+  .addresses { gap: 10px }
+}
 .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 12px }
 </style>
