@@ -149,14 +149,19 @@ function confirmDeleteNetwork() {
     <template v-else-if="network">
       <div class="zp-page-header">
         <div>
-          <div v-if="!editingName" class="zp-row" style="gap: 10px">
-            <h1>{{ network.name || t('(unnamed)') }}</h1>
-            <Button icon="pi pi-pencil" text rounded size="small" :aria-label="t('Rename network')" @click="startEditName" />
-          </div>
-          <div v-else class="zp-row">
-            <InputText v-model="nameDraft" style="height: 44px; min-width: 0; width: min(230px, 50vw)" @keyup.enter="saveName" />
-            <Button icon="pi pi-check" :loading="savingName" rounded size="small" :aria-label="t('Save name')" @click="saveName" />
-            <Button icon="pi pi-times" text rounded size="small" :aria-label="t('Cancel rename')" @click="editingName = false" />
+          <div class="zp-row network-title" :class="{ editing: editingName }">
+            <template v-if="!editingName">
+              <h1>{{ network.name || t('(unnamed)') }}</h1>
+              <Button icon="pi pi-pencil" text rounded size="small" :aria-label="t('Rename network')" @click="startEditName" />
+            </template>
+            <template v-else>
+              <div class="zp-row">
+                <InputText v-model="nameDraft" style="height: 44px; min-width: 0; width: min(230px, 50vw)" @keyup.enter="saveName" />
+                <Button icon="pi pi-check" :loading="savingName" rounded size="small" :aria-label="t('Save name')" @click="saveName" />
+                <Button icon="pi pi-times" text rounded size="small" :aria-label="t('Cancel rename')" @click="editingName = false" />
+              </div>
+            </template>
+            <Tag :severity="network.private ? 'info' : 'warn'" :value="network.private ? t('Private') : t('Public')" />
           </div>
           <div class="zp-row zp-page-subtitle" style="gap: 2px">
             <span class="zp-mono" style="user-select: all">{{ network.nwid }}</span>
@@ -164,9 +169,6 @@ function confirmDeleteNetwork() {
               <template #icon><Copy :size="16" aria-hidden="true" /></template>
             </Button>
           </div>
-        </div>
-        <div class="zp-actions">
-          <Tag :severity="network.private ? 'info' : 'warn'" :value="network.private ? t('Private') : t('Public')" />
         </div>
       </div>
 
@@ -242,6 +244,11 @@ function confirmDeleteNetwork() {
 </template>
 
 <style scoped>
+.network-title { gap: 10px }
+.network-title.editing { flex-wrap: wrap }
+.network-title > :deep(.p-tag), .network-title > :deep(.p-button) { flex-shrink: 0 }
+.network-title h1 { margin: 0; overflow-wrap: anywhere }
+
 .danger-zone { margin-top: 16px }
 .danger-zone :deep(.p-accordionheader) { color: var(--zp-remove-hover) }
 </style>

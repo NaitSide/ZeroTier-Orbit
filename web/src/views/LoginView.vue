@@ -112,10 +112,11 @@ async function handleSubmit() {
 .auth-controls button {
   display: grid;
   place-items: center;
-  min-width: 36px;
-  height: 36px;
+  width: 26px;
+  height: 26px;
+  padding: 0;
   border: 0;
-  border-radius: 6px;
+  border-radius: 5px;
   font: inherit;
   color: inherit;
   background: transparent;
@@ -123,11 +124,8 @@ async function handleSubmit() {
 }
 .auth-controls button[aria-pressed="true"] { color: var(--zp-text); font-weight: 700 }
 .auth-controls button[lang] {
-  min-width: 30px;
-  height: 26px;
-  padding: 0;
+  width: 30px;
   margin-inline: 3px;
-  border-radius: 5px;
 }
 .auth-controls button:hover { color: var(--zp-text); background: var(--zp-border) }
 .auth-controls button:focus-visible { outline: 2px solid var(--p-primary-color) }
@@ -141,6 +139,12 @@ async function handleSubmit() {
   border-radius: 12px;
   box-shadow: var(--zp-shadow);
   padding: 34px 30px;
+}
+
+.auth-card :deep(input:is(:-webkit-autofill, :autofill)) {
+  box-shadow: inset 0 0 0 1000px var(--p-inputtext-background);
+  -webkit-text-fill-color: var(--p-inputtext-color);
+  caret-color: var(--p-inputtext-color);
 }
 
 .auth-brand {
