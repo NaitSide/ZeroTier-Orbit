@@ -15,6 +15,7 @@ import TabPanel from 'primevue/tabpanel'
 import DataTable from 'primevue/datatable'
 import Column from 'primevue/column'
 import Button from 'primevue/button'
+import NetworkWizard from '../components/NetworkWizard.vue'
 import Tag from 'primevue/tag'
 import Dialog from 'primevue/dialog'
 import InputText from 'primevue/inputtext'
@@ -80,27 +81,8 @@ onMounted(load)
 
 // ---- Create + assign network ----
 const createNetOpen = ref(false)
-const newNetName = ref('')
-const creatingNet = ref(false)
 
-async function createNetwork() {
-  creatingNet.value = true
-  try {
-    const { data: net } = await api.post('/networks', { name: newNetName.value || t('New network') })
-    await api.post(`/organizations/${orgId}/networks/${net.nwid}`)
-    if (requests.signal.aborted) return
-    createNetOpen.value = false
-    newNetName.value = ''
-    openNetwork(net)
-    toast.add({ severity: 'success', summary: t('Network created'), life: 3000 })
-  } catch (err) {
-    if (!requests.signal.aborted) toast.add({ severity: 'error', summary: t('Could not create network'), detail: errorMessage(err), life: 5000 })
-  } finally {
-    creatingNet.value = false
-  }
-}
-
-function openNetwork(network: NetworkSummary) {
+function openNetwork(network: { nwid: string }) {
   router.push({ name: 'network-detail', params: { id: network.nwid } })
 }
 
@@ -244,16 +226,7 @@ function removeMember(member: OrgMember) {
       </Tabs>
     </template>
 
-    <Dialog v-model:visible="createNetOpen" :header="t('Add network')" modal style="width: min(420px, 92vw)">
-      <div class="zp-field">
-        <label for="newNetName">{{ t('Network name') }}</label>
-        <InputText id="newNetName" v-model="newNetName" fluid autofocus :placeholder="t('e.g. sample_net')" />
-      </div>
-      <div class="zp-row" style="justify-content: flex-end; margin-top: 10px">
-        <Button :label="t('Cancel')" severity="secondary" outlined @click="createNetOpen = false" />
-        <Button :label="t('Create')" :loading="creatingNet" @click="createNetwork" />
-      </div>
-    </Dialog>
+    <NetworkWizard v-if="createNetOpen" :org-id="orgId" @close="createNetOpen = false" @created="openNetwork" />
 
     <Dialog v-model:visible="addMemberOpen" :header="t('Add member')" modal style="width: 420px">
       <div class="zp-field">

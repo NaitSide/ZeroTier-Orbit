@@ -46,6 +46,8 @@ async function handleSubmit() {
   try {
     const { data } = await api.post('/setup', { username: username.value, password: password.value })
     auth.username = data.username
+    auth.owner = data.role === 'owner'
+    auth.version = data.version
     auth.mustChangePassword = false
     auth.checked = true
     setup.markDone()

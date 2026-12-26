@@ -27,7 +27,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 
 	s.issueSessionCookie(w, r, user.Name)
 	writeJSON(w, http.StatusOK, map[string]any{
-		"username":           user.Name,
+		"username": user.Name, "role": panelRole(user.Owner && !user.MustChangePassword), "version": orbitVersion,
 		"mustChangePassword": user.MustChangePassword,
 	})
 }
@@ -72,8 +72,15 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, nil)
 }
 
+func panelRole(owner bool) string {
+	if owner {
+		return "owner"
+	}
+	return "user"
+}
+
 func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]string{"username": userFromContext(r)})
+	writeJSON(w, http.StatusOK, map[string]any{"username": userFromContext(r), "role": panelRole(s.ownerSession(r)), "version": orbitVersion})
 }
 
 type changePasswordRequest struct {
@@ -82,6 +89,10 @@ type changePasswordRequest struct {
 }
 
 func (s *Server) handleChangeOwnPassword(w http.ResponseWriter, r *http.Request) {
+	if _, token := bearerToken(r); token {
+		writeError(w, 403, "session required")
+		return
+	}
 	var req changePasswordRequest
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
@@ -147,7 +158,15 @@ type setPasswordRequest struct {
 }
 
 func (s *Server) handleSetUserPassword(w http.ResponseWriter, r *http.Request) {
+	if !s.ownerSession(r) {
+		writeError(w, 403, "owner session required")
+		return
+	}
 	name := r.PathValue("name")
+	if r.PathValue("name") == userFromContext(r) {
+		writeError(w, 403, "use your profile to change your own password")
+		return
+	}
 	var req setPasswordRequest
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
@@ -166,6 +185,10 @@ func (s *Server) handleSetUserPassword(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleDeleteUser(w http.ResponseWriter, r *http.Request) {
+	if !s.ownerSession(r) {
+		writeError(w, 403, "owner session required")
+		return
+	}
 	name := r.PathValue("name")
 	if name == userFromContext(r) {
 		writeError(w, http.StatusBadRequest, "you may not delete your own account")

@@ -40,6 +40,8 @@ type setupRequest struct {
 // other account, which starts with mustChangePassword -- logs them
 // straight in, since they just chose this password themselves.
 func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
+	s.setupMu.Lock()
+	defer s.setupMu.Unlock()
 	count, err := s.users.Count()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "could not check setup status")
@@ -67,5 +69,5 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 	s.audit.Record(req.Username, "completed first-run setup", req.Username, "")
 
 	s.issueSessionCookie(w, r, req.Username)
-	writeJSON(w, http.StatusCreated, map[string]any{"username": req.Username})
+	writeJSON(w, http.StatusCreated, map[string]any{"username": req.Username, "role": "owner", "version": orbitVersion})
 }

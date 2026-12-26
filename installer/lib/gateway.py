@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """ZeroTier IPv4 gateway. No third-party Python modules are required."""
-import argparse
+import contextlib
 import datetime
 import ipaddress
 import json
@@ -19,12 +19,15 @@ import urllib.request
 BASE = Path('/etc/naitlab/zerotier/gateway')
 STATE = BASE / 'state.json'
 TOKEN = Path('/var/lib/zerotier-one/authtoken.secret')
-CONTROLLER_MARKER = Path('/etc/naitlab/zerotier/controller.enabled')
 SCRIPT = Path('/usr/local/sbin/nait-ztr-gateway')
 UNIT = Path('/etc/systemd/system/nait-ztr-gateway.service')
 SYSCTL = Path('/etc/sysctl.d/90-nait-ztr-gateway.conf')
 SERVICE = 'nait-ztr-gateway.service'
 FWD = 'NAIT-ZTR-FWD'
+LOCAL = 'NAIT-ZTR-IN'
+BLOCKED = ('0.0.0.0/8', '10.0.0.0/8', '100.64.0.0/10', '127.0.0.0/8', '169.254.0.0/16',
+           '172.16.0.0/12', '192.0.0.0/24', '192.168.0.0/16', '198.18.0.0/15',
+           '224.0.0.0/4', '240.0.0.0/4')
 NAT = 'NAIT-ZTR-NAT'
 PRIVATE = tuple(ipaddress.IPv4Network(n) for n in ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16'))
 
@@ -34,7 +37,7 @@ class GatewayError(Exception):
 
 
 def run(args, check=True):
-    result = subprocess.run(args, text=True, capture_output=True)
+    result = subprocess.run(args, text=True, capture_output=True, timeout=30)
     if check and result.returncode:
         raise GatewayError(f'{args[0]}: {result.stderr.strip()[:400] or "команда не выполнена"}')
     return result
@@ -82,27 +85,7 @@ def local_networks():
     return {r.get('nwid', r.get('id')): r for r in rows}
 
 
-def networks():
-    prerequisite()
-    rows = local_networks()
-    managed = api('controller/network', optional=True) or []
-    ids = list(managed) if isinstance(managed, dict) else [r if isinstance(r, str) else r.get('nwid', r.get('id')) for r in managed]
-    result = []
-    for nwid in sorted(set(ids) | set(rows)):
-        if not isinstance(nwid, str) or not re.fullmatch('[0-9a-f]{16}', nwid):
-            continue
-        controlled = nwid in ids
-        row = api('controller/network/' + nwid) if controlled else rows[nwid]
-        result.append({'id': nwid, 'name': row.get('name') or '(без имени)',
-            'controller': controlled, 'status': rows.get(nwid, {}).get('status', 'NOT_JOINED')})
-    if not result:
-        if CONTROLLER_MARKER.exists():
-            raise GatewayError('На Controller нет ZeroTier-сетей. Сначала создайте сеть в Orbit.')
-        raise GatewayError('Этот узел не подключён ни к одной сети. Используйте пункт 2, затем авторизуйте узел на Controller.')
-    return result
-
-
-def subnet_from_network(row, local=None):
+def subnet_from_network(row):
     candidates = set()
     for route in row.get('routes', []):
         if route.get('via'):
@@ -113,14 +96,6 @@ def subnet_from_network(row, local=None):
             continue
         if 8 <= net.prefixlen <= 30 and any(net.subnet_of(p) for p in PRIVATE):
             candidates.add(net.with_prefixlen)
-    if not candidates and local:
-        for address in local.get('assignedAddresses', []):
-            try:
-                net = ipaddress.IPv4Interface(address).network
-            except ValueError:
-                continue
-            if 8 <= net.prefixlen <= 30 and any(net.subnet_of(p) for p in PRIVATE):
-                candidates.add(net.with_prefixlen)
     if len(candidates) != 1:
         raise GatewayError('Для шлюза нужна одна однозначная IPv4-подсеть RFC1918 (/8–/30) с прямым маршрутом в выбранной сети.')
     return ipaddress.IPv4Network(candidates.pop())
@@ -154,49 +129,39 @@ def check_overlap(subnet, zt_interface):
             raise GatewayError(f'Подсеть {subnet} пересекается с маршрутом {other} на {route.get("dev", "?")}. Выберите другую сеть.')
 
 
-def plan(nwid, wan=None):
-    nwid = network_id(nwid)
-    choices = {n['id']: n for n in networks()}
-    if nwid not in choices:
-        raise GatewayError('Выберите сеть из списка текущего узла/контроллера.')
-    controlled = choices[nwid]['controller']
+def plan(nwid):
+    prerequisite()
+    network_id(nwid)
+    managed = api('controller/network')
+    if nwid not in managed:
+        raise GatewayError('Выберите сеть локального контроллера.')
     local = local_networks().get(nwid)
-    row = api('controller/network/' + nwid) if controlled else local
-    if controlled and row.get('private') is not True:
-        raise GatewayError('Для интернет-шлюза используйте private-сеть с авторизацией участников.')
-    subnet = subnet_from_network(row, local)
-    address = str(subnet.network_address + 1)
+    row = api('controller/network/' + nwid)
+    if row.get('private') is not True:
+        raise GatewayError('Для интернет-шлюза нужна частная сеть.')
+    subnet = subnet_from_network(row)
+    address = str(subnet[1])
     node = api('status')['address']
-    if controlled:
-        for member_id, member in members(nwid):
-            if member_id != node and address in member.get('ipAssignments', []):
-                raise GatewayError(f'Адрес шлюза {address} уже назначен другому узлу ({member_id}). Освободите его на Controller.')
-    else:
-        if local.get('type') != 'PRIVATE':
-            raise GatewayError('Для интернет-шлюза используйте private-сеть.')
-        if local.get('status') != 'OK':
-            raise GatewayError(f'Сеть имеет статус {local.get("status", "UNKNOWN")}. Проверьте одобрение, Controller и Moon.')
-        if not any(a.split('/')[0] == address for a in local.get('assignedAddresses', [])):
-            raise GatewayError(f'На удалённом Controller закрепите за этим узлом {address}; затем повторите настройку шлюза (4 → 2).')
+    if not re.fullmatch('[0-9a-f]{10}', node) or not nwid.startswith(node):
+        raise GatewayError('Некорректный адрес контроллера.')
+    for member_id, member in members(nwid):
+        if member_id != node and address in member.get('ipAssignments', []):
+            raise GatewayError('Адрес шлюза уже занят.')
     zt_interface = (local or {}).get('portDeviceName')
     if zt_interface:
         interface_name(zt_interface)
     check_overlap(subnet, zt_interface)
     defaults = json.loads(run(['ip', '-j', '-4', 'route', 'show', 'default']).stdout)
-    if not wan:
-        usable = [r for r in defaults if r.get('dev') and not r['dev'].startswith('zt')]
-        if len(usable) != 1:
-            raise GatewayError('Не удалось однозначно определить внешний интерфейс. Проверьте основной маршрут IPv4.')
-        wan = usable[0]['dev']
-    wan = interface_name(wan)
+    if len(defaults) != 1 or not defaults[0].get('dev'):
+        raise GatewayError('Не удалось однозначно определить внешний интерфейс.')
+    wan = interface_name(defaults[0]['dev'])
     if wan == zt_interface or wan.startswith(('zt', 'docker', 'veth')):
         raise GatewayError('Внешний интерфейс не должен быть интерфейсом ZeroTier или Docker.')
     run(['ip', 'link', 'show', 'dev', wan])
-    defaults = default_routes(row.get('routes', [])) if controlled else []
-    return {'network': nwid, 'name': choices[nwid]['name'], 'controller': controlled, 'node': node,
-        'default_conflict': bool(defaults and defaults != [exit_route(address)]),
-        'current_defaults': defaults,
-        'subnet': subnet.with_prefixlen, 'gateway': address, 'zt_interface': zt_interface, 'wan_interface': wan}
+    return {'network': nwid, 'controller': True, 'node': node,
+            'current_defaults': default_routes(row.get('routes', [])),
+            'subnet': subnet.with_prefixlen, 'gateway': address,
+            'zt_interface': zt_interface, 'wan_interface': wan}
 
 
 def default_routes(routes):
@@ -207,26 +172,17 @@ def exit_route(address):
     return {'target': '0.0.0.0/0', 'via': address}
 
 
-def ensure_default_route(p, replace_default=False):
-    if not p['controller']:
-        return None
+def publish_default_route(p):
     path = 'controller/network/' + p['network']
-    routes = api(path).get('routes', [])
-    previous = default_routes(routes)
+    row = api(path)
+    routes = row.get('routes', [])
+    if (row.get('private') is not True or len(routes) != 1
+            or subnet_from_network(row).with_prefixlen != p['subnet']):
+        raise GatewayError('Конфигурация сети изменилась во время настройки шлюза.')
     desired = exit_route(p['gateway'])
-    if previous == [desired]:
-        return None
-    if previous and not replace_default:
-        raise GatewayError('В сети уже задан другой маршрут по умолчанию. Подтвердите его замену при настройке шлюза (4 → 2).')
-    change = {'before': previous, 'installed': desired}
-    try:
-        api(path, {'routes': [r for r in routes if r.get('target') != '0.0.0.0/0'] + [desired]})
-        if default_routes(api(path).get('routes', [])) != [desired]:
-            raise GatewayError('Controller не подтвердил маршрут по умолчанию.')
-    except Exception:
-        restore_default_route(p['network'], change)
-        raise
-    return change
+    api(path, {'routes': routes + [desired]})
+    if default_routes(api(path).get('routes', [])) != [desired]:
+        raise GatewayError('Controller не подтвердил маршрут по умолчанию.')
 
 
 def restore_default_route(nwid, change):
@@ -235,20 +191,29 @@ def restore_default_route(nwid, change):
     path = 'controller/network/' + nwid
     routes = api(path).get('routes', [])
     # Never overwrite routes edited by the administrator after our installation.
+    if default_routes(routes) == change['before']:
+        return True
     if default_routes(routes) != [change['installed']]:
         return False
     api(path, {'routes': [r for r in routes if r.get('target') != '0.0.0.0/0'] + change['before']})
+    if default_routes(api(path).get('routes', [])) != change['before']:
+        raise GatewayError('Контроллер не подтвердил восстановление маршрута.')
     return True
 
 
 def write(path, content, mode):
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(content)
-    path.chmod(mode)
+    temporary = path.with_suffix(path.suffix + '.new')
+    temporary.write_text(content)
+    temporary.chmod(mode)
+    temporary.replace(path)
 
 
 def firewall_script(p):
     zt, wan, subnet = (shlex.quote(p[k]) for k in ('zt_interface', 'wan_interface', 'subnet'))
+    # Preserve any services an existing member intentionally offers on this LAN.
+    # A newly joined gateway only needs to forward traffic, not expose host ports.
+    protect = 'yes' if p.get('protect_host') else 'no'
     return f'''#!/bin/sh
 # Managed by Orbit. Only its dedicated chains are modified.
 set -eu
@@ -259,20 +224,35 @@ unhook() {{ while ipt -t "$1" -C "$2" -j "$3" 2>/dev/null; do ipt -t "$1" -D "$2
 drop_chain() {{ if ipt -t "$1" -nL "$2" >/dev/null 2>&1; then ipt -t "$1" -F "$2"; ipt -t "$1" -X "$2"; fi; }}
 case "${{1:-start}}" in
 start)
-  /usr/sbin/sysctl -w net.ipv4.ip_forward=1 >/dev/null
+  if [ "{protect}" = yes ]; then
+    chain filter {LOCAL}
+    rule filter {LOCAL} -i {zt} -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN
+    rule filter {LOCAL} -i {zt} -p icmp -j RETURN
+    rule filter {LOCAL} -i {zt} -j DROP
+    ipt -t filter -C INPUT -j {LOCAL} 2>/dev/null || ipt -t filter -I INPUT 1 -j {LOCAL}
+  fi
   chain nat {NAT}
   chain filter {FWD}
   rule nat {NAT} -s {subnet} -o {wan} -j MASQUERADE
+  for dest in {' '.join(BLOCKED)}; do
+    rule filter {FWD} -i {zt} -d "$dest" -j DROP
+  done
   rule filter {FWD} -i {zt} -o {wan} -s {subnet} -j ACCEPT
+  rule filter {FWD} -i {zt} -j DROP
   rule filter {FWD} -i {wan} -o {zt} -d {subnet} -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
   ipt -t filter -C FORWARD -j {FWD} 2>/dev/null || ipt -t filter -I FORWARD 1 -j {FWD}
   rule nat POSTROUTING -j {NAT}
+  /usr/sbin/sysctl -w net.ipv4.ip_forward=1 >/dev/null
   ;;
 stop)
   unhook filter FORWARD {FWD}
   unhook nat POSTROUTING {NAT}
   drop_chain filter {FWD}
   drop_chain nat {NAT}
+  if [ "{protect}" = yes ]; then
+    unhook filter INPUT {LOCAL}
+    drop_chain filter {LOCAL}
+  fi
   ;;
 *) exit 2 ;;
 esac
@@ -316,6 +296,8 @@ def backup_dir():
 
 
 def restore_membership(p, previous_local, previous_member):
+    if previous_local is None:
+        api('network/' + p['network'], method='DELETE', optional=True)
     if p['controller']:
         member_path = 'controller/network/' + p['network'] + '/member/' + p['node']
         if previous_member is None:
@@ -324,9 +306,7 @@ def restore_membership(p, previous_local, previous_member):
             payload = {k: previous_member[k] for k in ('authorized', 'ipAssignments', 'noAutoAssignIps', 'name') if k in previous_member}
             payload.setdefault('name', '')
             api(member_path, payload)
-    if previous_local is None:
-        api('network/' + p['network'], method='DELETE', optional=True)
-    else:
+    if previous_local is not None:
         api('network/' + p['network'], {k: previous_local[k] for k in ('allowManaged', 'allowDefault') if k in previous_local})
 
 
@@ -347,66 +327,35 @@ def disable():
     if SCRIPT.exists():
         run([str(SCRIPT), 'stop'])
     restored = restore_default_route(state['network'], state.get('route_change'))
+    if state.get('restore_on_disable'):
+        before = json.loads((Path(state['backup']) / 'before.json').read_text())
+        restore_membership(state, before['local'], before['member'])
     cleanup_files()
-    message = 'Шлюз отключён. Сеть, адрес узла, Controller и Moon сохранены.'
-    if not restored or not state.get('route_change'):
-        message += ' Проверьте маршрут по умолчанию на Controller.'
-    return {'configured': False, 'message': message}
+    return {'configured': False, 'warning': not restored or not state.get('route_change')}
 
 
-def apply(nwid, wan=None, replace=False, replace_default=False):
-    p = plan(nwid, wan)
-    if p['default_conflict'] and not replace_default:
-        raise GatewayError('В сети уже задан другой маршрут по умолчанию. Подтвердите его замену при настройке шлюза (4 → 2).')
-    previous = load_state()
-    if previous:
-        same = all(previous[k] == p[k] for k in ('network', 'subnet', 'gateway', 'wan_interface'))
-        if same and p['zt_interface'] == previous['zt_interface']:
-            run(['systemctl', 'restart', SERVICE])
-            if p['controller']:
-                member_path = 'controller/network/' + p['network'] + '/member/' + p['node']
-                if not (api(member_path, optional=True) or {}).get('name'):
-                    api(member_path, {'name': socket.gethostname()[:128]})
-            change = ensure_default_route(p, replace_default)
-            try:
-                if change:
-                    previous['route_change'] = change
-                    write(STATE, json.dumps(previous, indent=2), 0o600)
-            except Exception:
-                restore_default_route(p['network'], change)
-                raise
-            return status()
-        if not replace:
-            raise GatewayError('Шлюз уже настроен для другой сети/интерфейса. Используйте «Изменить настройку».')
-        disable()
-        try:
-            restored_own_route = previous['network'] == p['network'] and bool(previous.get('route_change'))
-            return apply(nwid, wan, replace_default=replace_default or restored_own_route)
-        except Exception as error:
-            try:
-                apply(previous['network'], previous['wan_interface'], replace_default=bool(previous.get('route_change')))
-            except Exception as restore_error:
-                raise GatewayError(f'Изменение не выполнено; прежний шлюз также не восстановлен: {restore_error}') from error
-            raise GatewayError('Изменение не выполнено. Прежняя конфигурация шлюза восстановлена.') from error
+def apply(nwid, expected_subnet):
+    p = plan(nwid)
+    if p['subnet'] != str(expected_subnet) or p['current_defaults'] or load_state():
+        raise GatewayError('Gateway configuration changed. Refresh before retrying.')
     for command in ('iptables', 'iptables-save', 'sysctl', 'systemctl', 'ip'):
         if not shutil.which(command):
             raise GatewayError(f'Не найдена команда {command}. Установите необходимый системный пакет перед настройкой шлюза.')
     for path in (SCRIPT, UNIT, SYSCTL):
         if path.exists():
             raise GatewayError(f'Уже существует {path}, но нет состояния установщика. Чужие файлы не перезаписываются.')
-    for table, chain in (('filter', FWD), ('nat', NAT)):
+    for table, chain in (('filter', FWD), ('filter', LOCAL), ('nat', NAT)):
         if run(['iptables', '-w', '-t', table, '-nL', chain], check=False).returncode == 0:
             raise GatewayError(f'Цепочка {chain} уже существует. Без состояния установщика она не изменяется.')
     saved_local = local_networks().get(p['network'])
+    p['protect_host'] = saved_local is None
     member_path = 'controller/network/' + p['network'] + '/member/' + p['node']
     saved_member = api(member_path, optional=True) if p['controller'] else None
     backup = backup_dir()
     write(backup / 'before.json', json.dumps({'local': saved_local, 'member': saved_member}, indent=2), 0o600)
     write(backup / 'iptables.rules', run(['iptables-save']).stdout, 0o600)
-    changed_membership = False
     route_change = None
     try:
-        changed_membership = True
         if p['controller']:
             subnet = ipaddress.IPv4Network(p['subnet'])
             retained = [a for a in (saved_member or {}).get('ipAssignments', [])
@@ -421,12 +370,14 @@ def apply(nwid, wan=None, replace=False, replace_default=False):
             addresses = [a.split('/')[0] for a in local.get('assignedAddresses', [])]
             if local.get('status') == 'OK' and p['gateway'] in addresses and local.get('portDeviceName'):
                 p['zt_interface'] = interface_name(local['portDeviceName'])
+                if not p['zt_interface'].startswith('zt') or p['zt_interface'] == p['wan_interface']:
+                    raise GatewayError('Не удалось определить интерфейс ZeroTier.')
                 break
             time.sleep(1)
         else:
             raise GatewayError('Узел не получил адрес шлюза за 30 секунд. Проверьте авторизацию и доступность Controller/Moon.')
         check_overlap(ipaddress.IPv4Network(p['subnet']), p['zt_interface'])
-        state = dict(p, owner='Nait_ZTR_Installer', schema=1, backup=str(backup))
+        state = dict(p, owner='Nait_ZTR_Installer', schema=1, backup=str(backup), restore_on_disable=True)
         write(STATE, json.dumps(state, indent=2), 0o600)
         write(SCRIPT, firewall_script(p), 0o755)
         write(SYSCTL, '# Managed by Orbit\nnet.ipv4.ip_forward=1\n', 0o644)
@@ -436,11 +387,12 @@ def apply(nwid, wan=None, replace=False, replace_default=False):
         result = status()
         if not result['active'] or not result['rules_present'] or not result['ipv4_forwarding']:
             raise GatewayError('Служба шлюза или её правила не прошли проверку.')
-        route_change = ensure_default_route(p, replace_default)
-        if route_change:
-            state['route_change'] = route_change
-            write(STATE, json.dumps(state, indent=2), 0o600)
-        return status()
+        # Persist the intended route before publishing it, including across a power loss.
+        state['route_change'] = {'before': [], 'installed': exit_route(p['gateway'])}
+        write(STATE, json.dumps(state, indent=2), 0o600)
+        route_change = state['route_change']
+        publish_default_route(p)
+        return result
     except Exception as error:
         cleanup_errors = []
         if route_change:
@@ -449,18 +401,22 @@ def apply(nwid, wan=None, replace=False, replace_default=False):
                     cleanup_errors.append('маршрут был изменён вручную; проверьте Routes')
             except Exception:
                 cleanup_errors.append('не удалось восстановить маршрут на Controller')
-        for args in (['systemctl', 'disable', '--now', SERVICE], [str(SCRIPT), 'stop'] if SCRIPT.exists() else None):
-            if args:
-                result = run(args, check=False)
-                if result.returncode and args[0] != 'systemctl':
-                    cleanup_errors.append('не удалось удалить правила шлюза')
+        if UNIT.exists():
+            try:
+                run(['systemctl', 'disable', '--now', SERVICE])
+            except Exception:
+                cleanup_errors.append('проверьте остановку службы шлюза')
+        if SCRIPT.exists():
+            try:
+                run([str(SCRIPT), 'stop'])
+            except Exception:
+                cleanup_errors.append('не удалось удалить правила шлюза')
+        try:
+            restore_membership(p, saved_local, saved_member)
+        except Exception:
+            cleanup_errors.append('проверьте восстановление членства узла на Controller')
         if not cleanup_errors:
             cleanup_files()
-        if changed_membership:
-            try:
-                restore_membership(p, saved_local, saved_member)
-            except Exception:
-                cleanup_errors.append('проверьте восстановление членства узла на Controller')
         suffix = '; '.join(cleanup_errors) or 'изменения шлюза отменены; общий ip_forward сохранён'
         raise GatewayError(f'{error}; {suffix}. Резервная копия: {backup}') from error
 
@@ -468,6 +424,8 @@ def apply(nwid, wan=None, replace=False, replace_default=False):
 def status():
     state = load_state()
     if not state:
+        if any(path.exists() for path in (UNIT, SCRIPT, SYSCTL)):
+            raise GatewayError('Обнаружена неполная конфигурация шлюза.')
         return {'configured': False, 'active': False}
     active = run(['systemctl', 'is-active', '--quiet', SERVICE], check=False).returncode == 0
     rules = [
@@ -477,33 +435,95 @@ def status():
         ['iptables', '-w', '-C', FWD, '-i', state['zt_interface'], '-o', state['wan_interface'], '-s', state['subnet'], '-j', 'ACCEPT'],
         ['iptables', '-w', '-C', FWD, '-i', state['wan_interface'], '-o', state['zt_interface'], '-d', state['subnet'], '-m', 'conntrack', '--ctstate', 'ESTABLISHED,RELATED', '-j', 'ACCEPT'],
     ]
+    if state.get('restore_on_disable'):
+        zt = state['zt_interface']
+        rules.append(['iptables', '-w', '-C', FWD, '-i', zt, '-j', 'DROP'])
+        for dest in BLOCKED:
+            rules.append(['iptables', '-w', '-C', FWD, '-i', zt, '-d', dest, '-j', 'DROP'])
+        if state.get('protect_host'):
+            rules.extend([['iptables', '-w', '-C', 'INPUT', '-j', LOCAL],
+                          ['iptables', '-w', '-C', LOCAL, '-i', zt, '-j', 'DROP']])
     present = all(run(args, check=False).returncode == 0 for args in rules)
     return dict(state, configured=True, active=active, rules_present=present,
         ipv4_forwarding=run(['sysctl', '-n', 'net.ipv4.ip_forward']).stdout.strip() == '1')
 
 
+def control(request):
+    if not isinstance(request, dict) or set(request) != {'action', 'network'}:
+        return {'error': 'Invalid gateway request.'}
+    action, nwid = request['action'], request['network']
+    previous = load_state()
+    if action == 'guard':
+        return public_state(previous or status())
+    if action == 'enable':
+        if previous:
+            return {'error': 'Disable the current gateway first.'}
+        network_id(nwid)
+        row = api('controller/network/' + nwid)
+        if row.get('private') is not True:
+            return {'error': 'Select a private network.'}
+        if default_routes(row.get('routes', [])):
+            return {'error': 'This network already has a default route.'}
+        try:
+            subnet = subnet_from_network(row)
+        except GatewayError:
+            return {'error': 'Configure one private IPv4 subnet first.'}
+        if len(row.get('routes', [])) != 1 or row['routes'][0].get('via'):
+            return {'error': 'Choose a network without additional routed destinations.'}
+        for pool in row.get('ipAssignmentPools', []):
+            first, last = (ipaddress.ip_address(pool[k]) for k in ('ipRangeStart', 'ipRangeEnd'))
+            if first.version == 4 and first <= subnet[1] <= last:
+                return {'error': 'Exclude the gateway address from the automatic pool.'}
+        apply(nwid, subnet)
+    elif action == 'disable':
+        if not previous or network_id(nwid) != previous['network']:
+            return {'error': 'Gateway state changed. Refresh and retry.'}
+        return disable()
+    elif action != 'status':
+        return {'error': 'Invalid gateway request.'}
+    state = status()
+    result = public_state(state)
+    if state['configured']:
+        result['healthy'] = False
+        with contextlib.suppress(GatewayError, KeyError):
+            network = api('controller/network/' + state['network'])
+            local = local_networks()[state['network']]
+            result['healthy'] = (state['active'] and state['rules_present'] and state['ipv4_forwarding']
+                and network.get('private') is True and local.get('status') == 'OK'
+                and local.get('portDeviceName') == state['zt_interface']
+                and state['gateway'] in [addr.split('/')[0] for addr in local.get('assignedAddresses', [])]
+                and default_routes(network.get('routes', [])) == [exit_route(state['gateway'])])
+    return result
+
+
+def public_state(state):
+    if not state or state.get('configured') is False:
+        return {'configured': False}
+    return {'configured': True, **{k: state[k] for k in ('network', 'node', 'gateway')}}
+
+
 def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument('command', choices=('networks', 'plan', 'apply', 'status', 'disable'))
-    parser.add_argument('--network')
-    parser.add_argument('--wan')
-    parser.add_argument('--replace', action='store_true')
-    parser.add_argument('--replace-default', action='store_true')
-    args = parser.parse_args()
-    if os.geteuid() != 0:
-        raise GatewayError('Для настройки и чтения состояния шлюза нужны root/sudo.')
+    import fcntl
     os.umask(0o077)
-    if args.command == 'networks':
-        result = networks()
-    elif args.command == 'plan':
-        result = plan(args.network or '', args.wan)
-    elif args.command == 'apply':
-        result = apply(args.network or '', args.wan, args.replace, args.replace_default)
-    elif args.command == 'disable':
-        result = disable()
-    else:
-        result = status()
-    print(json.dumps(result, ensure_ascii=False))
+    if sys.argv[1:] == ['status']:
+        print(json.dumps(status()))
+        return
+    if sys.argv[1:] != ['--socket'] or os.geteuid() != 0:
+        raise GatewayError('Use Orbit settings to manage the internet gateway.')
+    # Only a connected AF_UNIX stream from the systemd socket unit.
+    with socket.fromfd(0, socket.AF_UNIX, socket.SOCK_STREAM) as conn:
+        conn.settimeout(4)
+        line = conn.makefile('rb').readline(512)
+        if not line.endswith(b'\n'):
+            return
+    with open('/run/orbit-gateway/control.lock', 'a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            response = control(json.loads(line))
+        except Exception as error:
+            print(f'Gateway operation failed: {error}', file=sys.stderr)
+            response = {'error': 'Gateway operation failed. Refresh and check the host journal.'}
+        print(json.dumps(response), flush=True)
 
 
 if __name__ == '__main__':

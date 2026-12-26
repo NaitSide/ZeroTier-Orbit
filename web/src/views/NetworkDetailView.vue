@@ -82,7 +82,7 @@ async function load() {
     network.value = net
     controllerAddress.value = status.address
   } catch (err) {
-    toast.add({ severity: 'error', summary: t('Could not load network'), detail: errorMessage(err), life: 5000 })
+    toast.add({ severity: 'error', summary: t('Could not load network'), detail: t(errorMessage(err)), life: 5000 })
   } finally {
     loading.value = false
   }
@@ -96,7 +96,7 @@ async function patch(fields: Record<string, unknown>, successMessage?: string) {
     network.value = data
     if (successMessage) toast.add({ severity: 'success', summary: successMessage, life: 2500 })
   } catch (err) {
-    toast.add({ severity: 'error', summary: t('Could not save change'), detail: errorMessage(err), life: 5000 })
+    toast.add({ severity: 'error', summary: t('Could not save change'), detail: t(errorMessage(err)), life: 5000 })
   }
 }
 
@@ -130,7 +130,7 @@ function confirmDeleteNetwork() {
         toast.add({ severity: 'success', summary: t('Network deleted'), life: 3000 })
         router.push({ name: 'networks' })
       } catch (err) {
-        toast.add({ severity: 'error', summary: t('Could not delete network'), detail: errorMessage(err), life: 5000 })
+        toast.add({ severity: 'error', summary: t('Could not delete network'), detail: t(errorMessage(err)), life: 5000 })
       }
     },
   })

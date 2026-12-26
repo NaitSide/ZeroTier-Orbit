@@ -107,7 +107,7 @@ create_network_interactive() {
 - Адрес сети (CIDR): ${network_cidr}
 - Адрес для будущего шлюза: ${controller_ip} (зарезервирован)
 - Автоматический пул адресов: $(python3 -c 'import ipaddress,sys; print(ipaddress.IPv4Address(sys.argv[1])+1)' "${controller_ip}")–$(last_usable_ip_from_cidr "${network_cidr}")
-- Подключение текущего VPS и настройка шлюза: отдельно, пункт 4 → 2
+- Подключение текущего VPS и настройка шлюза: в настройках Orbit
 - Сеть: private
 
 EOF
@@ -126,6 +126,7 @@ create_network() {
 
   pool_start="$(python3 -c 'import ipaddress,sys; print(ipaddress.IPv4Address(sys.argv[1])+1)' "${controller_ip}")"
   pool_end="$(last_usable_ip_from_cidr "${network_cidr}")"
+  check_controller_subnet "$network_cidr"
   network_id="$(create_controller_network)"
   [[ -n "${network_id}" ]] || die "Controller API не вернул Network ID."
 
@@ -139,7 +140,32 @@ create_network() {
 - Имя: ${network_name}
 - Адрес сети: ${network_cidr}
 - Зарезервированный адрес будущего шлюза: ${controller_ip}
-- Узел к сети пока не подключён. Для шлюза выберите пункт 4 → 2.
+- Узел к сети пока не подключён. Шлюз можно включить в настройках Orbit.
 
 EOF
+}
+
+# The standalone CLI can also be used without the panel.
+check_controller_subnet() {
+  local cidr="$1" ids id
+  ids="$(list_controller_network_ids)" || die "Не удалось получить список сетей."
+  while IFS= read -r id; do
+    [[ -n "$id" ]] || continue
+    [[ "$id" =~ ^[0-9a-f]{16}$ ]] || die "Некорректный ID сети."
+    zt_api_get "/controller/network/$id" | python3 -c '
+import ipaddress as ip, json, sys
+wanted = ip.IPv4Network(sys.argv[1])
+network = json.load(sys.stdin)
+if not isinstance(network, dict) or "error" in network or not network.get("nwid", network.get("id")):
+    sys.exit("Controller не вернул конфигурацию сети.")
+for route in network.get("routes", []):
+    other = ip.ip_network(route["target"], strict=False)
+    if other.version == 4 and other.prefixlen and route.get("via") in (None, "", "0.0.0.0") and wanted.overlaps(other):
+        sys.exit("Подсеть пересекается с существующей сетью.")
+for pool in network.get("ipAssignmentPools", []):
+    start, end = (ip.ip_address(pool[k]) for k in ("ipRangeStart", "ipRangeEnd"))
+    if start.version == 4 and start <= wanted.broadcast_address and end >= wanted.network_address:
+        sys.exit("Подсеть пересекается с существующим пулом.")
+' "$cidr" || die "Нельзя подтвердить, что диапазон свободен. Сеть не создана."
+  done <<< "$ids"
 }

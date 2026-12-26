@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { darkTheme, toggleTheme } from '../theme'
-import { language, switchLanguage, t } from '../i18n'
+import OrbitSettings from './OrbitSettings.vue'
+import { t } from '../i18n'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
@@ -15,6 +15,7 @@ const route = useRoute()
 const auth = useAuthStore()
 const orgs = useOrgsStore()
 const userMenu = ref()
+const settingsOpen = ref(false)
 const sidebarOpen = ref(false)
 
 onMounted(() => orgs.load())
@@ -30,6 +31,8 @@ watch(
 
 const userMenuItems = computed(() => [
   { label: t('Account'), icon: 'pi pi-user', command: () => router.push({ name: 'account' }) },
+  { label: t('Settings'), icon: 'pi pi-cog', command: () => { sidebarOpen.value = false; settingsOpen.value = true } },
+  { separator: true },
   { label: t('Log out'), icon: 'pi pi-sign-out', command: () => handleLogout() },
 ])
 
@@ -125,13 +128,6 @@ async function createOrganization() {
       </div>
 
       <div class="sidebar-footer">
-        <button class="user-button theme-toggle" type="button" @click="toggleTheme">
-          <i class="pi" :class="darkTheme ? 'pi-sun' : 'pi-moon'" aria-hidden="true" />
-          <span>{{ darkTheme ? t('Light theme') : t('Dark theme') }}</span>
-        </button>
-        <button class="user-button" type="button" @click="switchLanguage">
-          <i class="pi pi-globe" /><span>{{ language === 'ru' ? 'English' : 'Русский' }}</span>
-        </button>
         <button class="user-button" type="button" @click="toggleUserMenu">
           <i class="pi pi-user" />
           <span>{{ auth.username }}</span>
@@ -141,6 +137,7 @@ async function createOrganization() {
       </div>
     </aside>
 
+    <OrbitSettings v-if="settingsOpen" @close="settingsOpen = false" />
     <main class="content">
       <slot />
     </main>

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"path/filepath"
 	"sync"
 
 	"golang.org/x/crypto/bcrypt"
@@ -17,6 +18,7 @@ var ErrUserNotFound = errors.New("user not found")
 var ErrInvalidCredentials = errors.New("invalid credentials")
 
 type User struct {
+	Owner        bool   `json:"owner,omitempty"`
 	Name         string `json:"name"`
 	PasswordHash string `json:"passwordHash"`
 	// MustChangePassword forces a password reset on next login.
@@ -38,7 +40,34 @@ func NewUserStore(path string) (*UserStore, error) {
 			return nil, err
 		}
 	}
+	// Legacy installations have no owner field. Never guess among several users.
+	users, err := s.load()
+	if err != nil {
+		return nil, err
+	}
+	for _, u := range users {
+		if u.Owner {
+			return s, nil
+		}
+	}
+	for name, u := range users {
+		if !u.MustChangePassword && (len(users) == 1 || name == os.Getenv("ORBIT_OWNER")) {
+			u.Owner = true
+			users[name] = u
+			if err := s.save(users); err != nil {
+				return nil, err
+			}
+			break
+		}
+	}
 	return s, nil
+}
+
+func (s *UserStore) IsOwner(name string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	users, err := s.load()
+	return err == nil && users[name].Owner && !users[name].MustChangePassword
 }
 
 func (s *UserStore) load() (map[string]User, error) {
@@ -58,7 +87,20 @@ func (s *UserStore) save(users map[string]User) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(s.path, b, 0o600)
+	// Publish the complete file, including on the one-time owner migration.
+	temp, err := os.CreateTemp(filepath.Dir(s.path), ".users-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(temp.Name())
+	if _, err := temp.Write(b); err != nil {
+		temp.Close()
+		return err
+	}
+	if err := temp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(temp.Name(), s.path)
 }
 
 // Count returns how many users exist. Used to decide whether ztpanel
@@ -88,7 +130,7 @@ func (s *UserStore) Create(name, password string, mustChangePassword bool) error
 	if err != nil {
 		return err
 	}
-	users[name] = User{Name: name, PasswordHash: hash, MustChangePassword: mustChangePassword}
+	users[name] = User{Name: name, Owner: len(users) == 0 && !mustChangePassword, PasswordHash: hash, MustChangePassword: mustChangePassword}
 	return s.save(users)
 }
 

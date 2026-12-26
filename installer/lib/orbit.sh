@@ -194,8 +194,10 @@ services:
       ORBIT_ZT_URL: "${ZT_LOCAL_API}"
       ORBIT_ZT_AUTHTOKEN: /authtoken.secret
       ORBIT_DATA_DIR: /data
+      ORBIT_GATEWAY_SOCKET: /run/orbit-gateway/control.sock
     volumes:
       - ./data:/data
+      - /run/orbit-gateway:/run/orbit-gateway:ro
       - ./moon-public:/orbit-moons:ro
       - type: bind
         source: /var/lib/zerotier-one/authtoken.secret
@@ -235,6 +237,7 @@ confirm_orbit_update() {
   [[ -t 0 ]] || return 1
 
   echo
+  echo "$(menu_text 'Будет установлен локальный сокет управления шлюзом. Настройки пересылки сохранятся.' 'Installs the gateway control socket and leaves forwarding unchanged.')"
   echo "$(menu_text 'Панель временно остановится.' 'The panel will stop temporarily.')"
   echo "$(menu_text 'Бэкап будет здесь' 'Backup location') — ${NAIT_ORBIT_CONTAINER_DIR}/backups"
   echo
@@ -323,6 +326,15 @@ update_orbit() (
   run_sudo docker stop "${NAIT_ORBIT_CONTAINER_NAME}"
   run_sudo cp -a "${dir}/data" "${backup}/data"
   phase=replacing
+  install_gateway_control "$1"
+  if ! run_sudo_quiet grep -Fqx '      - /run/orbit-gateway:/run/orbit-gateway:ro' "$compose"; then
+    run_sudo sed -i '/^      - \.\/data:\/data$/a\      - /run/orbit-gateway:/run/orbit-gateway:ro' "$compose"
+  fi
+  if ! run_sudo_quiet grep -q '^      ORBIT_GATEWAY_SOCKET:' "$compose"; then
+    run_sudo sed -i '/^    environment:$/a\      ORBIT_GATEWAY_SOCKET: /run/orbit-gateway/control.sock' "$compose"
+  fi
+  run_sudo_quiet grep -Fqx '      ORBIT_GATEWAY_SOCKET: /run/orbit-gateway/control.sock' "$compose" || die "Проверьте путь к сокету шлюза."
+  run_sudo_quiet grep -Fqx '      - /run/orbit-gateway:/run/orbit-gateway:ro' "$compose" || die "Проверьте подключение сокета шлюза."
   run_sudo sed -i -e 's/^      ZTPANEL_/      ORBIT_/' \
     -e "s|^    image: .*|    image: ${NAIT_ORBIT_IMAGE}|" \
     -e "s|^      com.naitlab.version: .*|      com.naitlab.version: \"${target}\"|" "${compose}"
@@ -371,6 +383,7 @@ install_orbit() (
 - Docker: ${docker_plan}. Требуется Compose v2.
 - Контейнер: ${NAIT_ORBIT_CONTAINER_NAME}, каталог: ${dir}
 - Доступ через SSH-туннель к http://127.0.0.1:3000
+- Сокет управления шлюзом будет доступен панели. Установка не включает пересылку трафика.
 - Панель получит доступ к локальному API Controller через файл токена только для чтения.
 
 EOF
@@ -381,6 +394,7 @@ EOF
   ensure_docker_for_orbit
   log_info "Собираю Orbit из исходников. При первом запуске Docker загрузит Node, Go и зависимости."
   run_sudo docker build -t "${NAIT_ORBIT_IMAGE}" "$(cd "${REPO_ROOT}/.." && pwd)"
+  install_gateway_control "$panel_user"
   run_sudo install -d -m 0700 "${dir}"
   run_sudo install -d -m 0700 -o "${panel_user%:*}" -g "${panel_user#*:}" "${dir}/data"
   sync_orbit_moon

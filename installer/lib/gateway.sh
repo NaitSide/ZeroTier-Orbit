@@ -22,114 +22,46 @@ gateway_print_status() {
   jq -r '"- Сеть: \(.network)", "- Адрес шлюза: \(.gateway)", "- Подсеть: \(.subnet)", "- Интерфейсы: \(.zt_interface) → \(.wan_interface)", "- Служба активна: \(.active)", "- Правила на месте: \(.rules_present)", "- IPv4 forwarding: \(.ipv4_forwarding)"' <<< "${state}"
 }
 
-gateway_setup_interactive() {
-  local replace="${1:-no}" choices selection count network="${2:-}" plan wan
-  local -a apply_flags=()
-  NAIT_ZTR_GATEWAY_COMPLETED=0
-  if ! choices="$(gateway_backend networks)"; then
-    return 0
-  fi
-  if [[ -z "${network}" ]]; then
-    count="$(jq 'length' <<< "${choices}")"
-    printf '\nВыберите сеть для выхода в интернет:\n'
-    jq -r 'to_entries[] | "\(.key + 1)) \(.value.name) — \(.value.id), \(.value.status)" + (if .value.status == "NOT_JOINED" then " (этот VPS ещё не подключён к выбранной сети ZeroTier как участник)" else "" end)' <<< "${choices}"
-    while true; do
-      selection="$(prompt_with_default "Номер сети (0 — назад)" "1")"
-      [[ "${selection}" == 0 ]] && return 0
-      if [[ "${selection}" =~ ^[0-9]{1,3}$ ]] && (( 10#${selection} >= 1 && 10#${selection} <= count )); then
-        break
-      fi
-      log_warn "Введите номер сети из списка."
-    done
-    network="$(jq -r --argjson i "$((10#${selection} - 1))" '.[$i].id' <<< "${choices}")"
-  fi
-  if ! plan="$(gateway_backend plan --network "${network}")"; then
-    return 0
-  fi
-  wan="$(prompt_with_default "Внешний интерфейс для выхода в интернет" "$(jq -r '.wan_interface' <<< "${plan}")")"
-  if ! plan="$(gateway_backend plan --network "${network}" --wan "${wan}")"; then
-    return 0
-  fi
-  printf '\nПлан настройки шлюза:\n'
-  jq -r '"- Сеть: \(.name) (\(.network))", "- Адрес шлюза: \(.gateway)", "- Подсеть: \(.subnet)", "- Внешний интерфейс: \(.wan_interface)"' <<< "${plan}"
-  if [[ "$(jq -r '.controller' <<< "${plan}")" == true ]]; then
-    echo "- Текущий VPS будет подключён к выбранной сети и авторизован с адресом шлюза."
-    echo "- Маршрут 0.0.0.0/0 через адрес шлюза будет настроен автоматически."
-  else
-    echo "- Будет использован уже назначенный этому узлу адрес шлюза."
-  fi
-  cat <<'EOF'
-- Будут включены IPv4 forwarding, NAT и правила прохода из выбранной ZeroTier-сети в интернет.
-- Правила сохранятся после перезагрузки. Существующие правила Docker, UFW и SSH сохраняются.
-- Для самого шлюза Allow Default будет выключен, чтобы он выходил через провайдера.
-- Настройки удалённых клиентов автоматически не меняются.
-- Поддерживается IPv4. IPv6 и DNS этим пунктом не настраиваются.
+# Start only the control socket. The forwarding service is created on explicit
+# confirmation in Orbit, never as an installation or update side effect.
+install_gateway_control() {
+  local uid="${1%%:*}" dir=/etc/systemd/system
+  [[ "$uid" =~ ^[0-9]+$ ]] || die "Invalid Orbit UID."
+  run_sudo install -d -m 0755 /usr/local/lib/orbit
+  run_sudo install -m 0644 "$REPO_ROOT/lib/gateway.py" /usr/local/lib/orbit/gateway.py
+  run_sudo_quiet tee "$dir/orbit-gateway.socket" >/dev/null <<EOF
+[Unit]
+Description=Orbit gateway control socket
+Before=docker.service
+
+[Socket]
+ListenStream=/run/orbit-gateway/control.sock
+SocketUser=$uid
+SocketMode=0600
+DirectoryMode=0755
+Accept=yes
+MaxConnections=8
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target
 EOF
-  [[ "${replace}" != yes ]] || echo "- Прежняя настройка шлюза будет заменена; при ошибке будет предпринято её восстановление."
-  if [[ "$(jq -r '.default_conflict' <<< "${plan}")" == true ]]; then
-    jq -r '.current_defaults[] | "Текущий маршрут: \(.target) → \(.via // "без шлюза")"' <<< "${plan}"
-    confirm "Заменить существующий маршрут по умолчанию этой сети?" "N" || return 0
-    apply_flags+=(--replace-default)
-  fi
-  confirm "Применить этот план?" "N" || return 0
-  if [[ "${replace}" == yes ]]; then
-    if ! gateway_backend apply --network "${network}" --wan "${wan}" --replace "${apply_flags[@]}" >/dev/null; then
-      return 0
-    fi
-  elif ! gateway_backend apply --network "${network}" --wan "${wan}" "${apply_flags[@]}" >/dev/null; then
-    return 0
-  fi
-  gateway_print_status
-  NAIT_ZTR_GATEWAY_COMPLETED=1
-  cat <<EOF
+  run_sudo_quiet tee "$dir/orbit-gateway@.service" >/dev/null <<'EOF'
+[Unit]
+Description=Orbit gateway request
 
-Шлюз настроен. Network ID: ${network}
-На клиенте: подключитесь к сети, одобрите устройство и включите Allow Default Route Override.
-
+[Service]
+ExecStart=/usr/bin/python3 -I -B /usr/local/lib/orbit/gateway.py --socket
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+UMask=0077
 EOF
-  if [[ "$(jq -r '.controller' <<< "${plan}")" != true ]]; then
-    echo "На удалённом Controller добавьте маршрут 0.0.0.0/0 через $(jq -r '.gateway' <<< "${plan}")."
-  fi
-}
-
-configure_gateway_interactive() {
-  local state choice message command_name
-  for command_name in python3 jq; do
-    if ! command -v "${command_name}" >/dev/null 2>&1; then
-      log_error "Для мастера шлюза требуется ${command_name}. Установите зависимости, затем повторите пункт 4 → 2."
-      return 0
-    fi
-  done
-  if ! state="$(gateway_backend status)"; then
-    return 0
-  fi
-  if [[ "$(jq -r '.configured' <<< "${state}")" != true ]]; then
-    gateway_setup_interactive
-    return 0
-  fi
-  gateway_print_status
-  cat <<'EOF'
-
-1) Проверить и восстановить правила текущего шлюза
-2) Изменить настройку шлюза
-3) Отключить шлюз
-0) Назад
-EOF
-  choice="$(prompt_with_default "Действие" "0")"
-  case "${choice}" in
-    1)
-      gateway_setup_interactive no "$(jq -r '.network' <<< "${state}")"
-      ;;
-    2) gateway_setup_interactive yes ;;
-    3)
-      echo "Перед отключением выключите Allow Default на клиентах или смените шлюз в Routes."
-      confirm "Удалить только правила шлюза этого установщика?" "N" || return 0
-      if message="$(gateway_backend disable)"; then
-        jq -r '.message' <<< "${message}"
-      fi
-      ;;
-    0) ;;
-    *) log_warn "Неизвестное действие." ;;
-  esac
-  return 0
+  run_sudo systemctl daemon-reload
+  run_sudo systemctl enable orbit-gateway.socket
+  run_sudo systemctl restart orbit-gateway.socket
+  run_sudo_quiet test -S /run/orbit-gateway/control.sock
 }

@@ -9,7 +9,9 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/antonio-damaso/ztpanel/internal/apitoken"
@@ -31,20 +33,25 @@ const (
 )
 
 type Server struct {
-	zt           *ztapi.Client
-	users        *authsvc.UserStore
-	sessions     *authsvc.SessionSigner
-	orgs         *orgsvc.Store
-	audit        *auditsvc.Log
-	tokens       *apitoken.Store
-	loginLimiter *ratelimit.Limiter
-	setupLimiter *ratelimit.Limiter
-	mux          *http.ServeMux
+	networkMu      sync.Mutex
+	setupMu        sync.Mutex
+	gatewaySocket  string
+	gatewayLimiter *ratelimit.Limiter
+	zt             *ztapi.Client
+	users          *authsvc.UserStore
+	sessions       *authsvc.SessionSigner
+	orgs           *orgsvc.Store
+	audit          *auditsvc.Log
+	tokens         *apitoken.Store
+	loginLimiter   *ratelimit.Limiter
+	setupLimiter   *ratelimit.Limiter
+	mux            *http.ServeMux
 }
 
 func NewServer(zt *ztapi.Client, users *authsvc.UserStore, sessions *authsvc.SessionSigner, orgs *orgsvc.Store, audit *auditsvc.Log, tokens *apitoken.Store) *Server {
 	s := &Server{
 		zt: zt, users: users, sessions: sessions, orgs: orgs, audit: audit, tokens: tokens,
+		gatewaySocket: os.Getenv("ORBIT_GATEWAY_SOCKET"), gatewayLimiter: ratelimit.New(5, rateLimitWindow),
 		loginLimiter: ratelimit.New(loginRateLimit, rateLimitWindow),
 		setupLimiter: ratelimit.New(setupRateLimit, rateLimitWindow),
 		mux:          http.NewServeMux(),
@@ -72,16 +79,19 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/status", s.requireAuth(s.handleStatus))
 	s.mux.HandleFunc("GET /api/activity", s.requireAuth(s.handleActivity))
 
+	s.mux.HandleFunc("GET /api/subnet-suggestion", s.requireAuth(s.handleSuggest))
+	s.mux.HandleFunc("GET /api/gateway", s.requireAuth(s.handleGateway))
+	s.mux.HandleFunc("POST /api/gateway", s.requireAuth(s.handleGateway))
 	s.mux.HandleFunc("GET /api/networks", s.requireAuth(s.handleListNetworks))
-	s.mux.HandleFunc("POST /api/networks", s.requireAuth(s.handleCreateNetwork))
+	s.mux.HandleFunc("POST /api/networks", s.requireAuth(s.networkWrite(s.handleCreateNetwork)))
 	s.mux.HandleFunc("GET /api/networks/{id}", s.requireAuth(s.handleGetNetwork))
-	s.mux.HandleFunc("PATCH /api/networks/{id}", s.requireAuth(s.handleUpdateNetwork))
-	s.mux.HandleFunc("DELETE /api/networks/{id}", s.requireAuth(s.handleDeleteNetwork))
+	s.mux.HandleFunc("PATCH /api/networks/{id}", s.requireAuth(s.networkWrite(s.handleUpdateNetwork)))
+	s.mux.HandleFunc("DELETE /api/networks/{id}", s.requireAuth(s.networkWrite(s.handleDeleteNetwork)))
 
 	s.mux.HandleFunc("GET /api/networks/{id}/members", s.requireAuth(s.handleListMembers))
 	s.mux.HandleFunc("GET /api/networks/{id}/members/{addr}", s.requireAuth(s.handleGetMember))
-	s.mux.HandleFunc("PATCH /api/networks/{id}/members/{addr}", s.requireAuth(s.handleUpdateMember))
-	s.mux.HandleFunc("DELETE /api/networks/{id}/members/{addr}", s.requireAuth(s.handleDeleteMember))
+	s.mux.HandleFunc("PATCH /api/networks/{id}/members/{addr}", s.requireAuth(s.networkWrite(s.handleUpdateMember)))
+	s.mux.HandleFunc("DELETE /api/networks/{id}/members/{addr}", s.requireAuth(s.networkWrite(s.handleDeleteMember)))
 
 	s.mux.HandleFunc("GET /api/users", s.requireAuth(s.handleListUsers))
 	s.mux.HandleFunc("POST /api/users", s.requireAuth(s.handleCreateUser))

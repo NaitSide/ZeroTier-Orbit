@@ -47,7 +47,7 @@ onMounted(load)
       <p>{{ t('A Moon helps devices find each other. It does not grant network access.') }}</p>
       <p v-if="loading" role="status">{{ t('Loading…') }}</p>
       <p v-else-if="failed" role="alert">{{ t('Could not load Moon data. Check the Orbit installation.') }}</p>
-      <p v-else-if="!moons.length">{{ t('No Moon file available. On the controller, open installer → 4 → 1, then refresh this page.') }}</p>
+      <p v-else-if="!moons.length">{{ t('No Moon file available. On the controller, open installer → 4, then refresh this page.') }}</p>
       <section v-else v-for="moon in moons" :key="moon.id">
         <div class="moon-details">
           <CopyValue label="Moon ID" :value="moon.id" />

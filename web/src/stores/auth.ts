@@ -2,16 +2,19 @@ import { defineStore } from 'pinia'
 import { api, errorMessage } from '../api/client'
 
 interface MeResponse {
+  version: string
+  role: string
   username: string
 }
 
-interface LoginResponse {
-  username: string
+interface LoginResponse extends MeResponse {
   mustChangePassword: boolean
 }
 
 export const useAuthStore = defineStore('auth', {
   state: () => ({
+    owner: false,
+    version: '',
     username: null as string | null,
     mustChangePassword: false,
     // Whether we've checked for an existing session yet. Avoids a
@@ -26,6 +29,8 @@ export const useAuthStore = defineStore('auth', {
       try {
         const { data } = await api.post<LoginResponse>('/login', { username, password })
         this.username = data.username
+        this.owner = data.role === 'owner'
+        this.version = data.version
         this.mustChangePassword = data.mustChangePassword
         return { ok: true as const }
       } catch (err) {
@@ -41,14 +46,18 @@ export const useAuthStore = defineStore('auth', {
         await api.post('/logout')
       } finally {
         this.username = null
+        this.owner = false
       }
     },
     async checkSession() {
       try {
         const { data } = await api.get<MeResponse>('/me')
         this.username = data.username
+        this.owner = data.role === 'owner'
+        this.version = data.version
       } catch {
         this.username = null
+        this.owner = false
       } finally {
         this.checked = true
       }

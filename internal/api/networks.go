@@ -68,7 +68,8 @@ func (s *Server) personalNetworks() ([]map[string]any, error) {
 }
 
 type createNetworkRequest struct {
-	Name string `json:"name"`
+	Name   string `json:"name"`
+	Subnet string `json:"subnet"`
 }
 
 func (s *Server) handleCreateNetwork(w http.ResponseWriter, r *http.Request) {
@@ -77,9 +78,9 @@ func (s *Server) handleCreateNetwork(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
-	net, err := s.zt.CreateNetwork(req.Name)
+	net, err := s.createNetwork(req.Name, req.Subnet)
 	if err != nil {
-		writeError(w, http.StatusBadGateway, "could not create network: "+err.Error())
+		networkError(w, err)
 		return
 	}
 	s.audit.Record(userFromContext(r), "created network", toString(net["name"])+" ("+toString(net["nwid"])+")", "")
@@ -106,6 +107,10 @@ func (s *Server) handleUpdateNetwork(w http.ResponseWriter, r *http.Request) {
 	var fields map[string]any
 	if err := decodeJSON(r, &fields); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if err := s.checkNetworkUpdate(id, fields); err != nil {
+		networkError(w, err)
 		return
 	}
 	net, err := s.zt.UpsertNetwork(id, fields)

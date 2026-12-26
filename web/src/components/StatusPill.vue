@@ -31,7 +31,7 @@ const status = computed(() => {
   padding: 3px 10px;
   border-radius: 999px;
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 400;
 }
 .pill::before {
   content: '';

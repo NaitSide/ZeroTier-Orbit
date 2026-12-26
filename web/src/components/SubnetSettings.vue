@@ -4,6 +4,7 @@ import Select from 'primevue/select'
 import Button from 'primevue/button'
 import { useToast } from 'primevue/usetoast'
 import { api, errorMessage } from '../api/client'
+import { masks, subnetPlan } from './subnet'
 import { t } from '../i18n'
 
 const props = defineProps<{ network: Record<string, any>; networkId: string }>()
@@ -14,36 +15,13 @@ const suggestions = ['10.143.0.0', '10.186.0.0', '172.27.0.0', '192.168.164.0']
 const address = ref(suggestions[0]!)
 const prefix = ref(24)
 
-function dotted(n: number) {
-  return [24, 16, 8, 0].map(bits => (n >>> bits) & 255).join('.')
-}
-
-const masks = Array.from({ length: 15 }, (_, i) => {
-  const bits = i + 16
-  return { bits, label: dotted(2 ** 32 - 2 ** (32 - bits)) + ' (/' + bits + ')' }
-})
-
 function ipv4(net: Record<string, any>) {
   const routes = (net.routes ?? []).filter((r: any) => r.target?.includes('.'))
   const pools = (net.ipAssignmentPools ?? []).filter((p: any) => p.ipRangeStart?.includes('.'))
   return { routes, pools, configured: !!(routes.length || pools.length) }
 }
 const current = computed(() => ipv4(props.network))
-const preview = computed(() => {
-  const parts = address.value?.trim().split('.')
-  if (parts?.length !== 4 || parts.some(x => !/^(0|[1-9][0-9]{0,2})$/.test(x) || +x > 255)) return
-  const [a, b] = parts.map(Number)
-  if (!(a === 10 || (a === 172 && b! >= 16 && b! <= 31) || (a === 192 && b === 168))) return
-  const size = 2 ** (32 - prefix.value)
-  const ip = parts.reduce((sum, octet) => sum * 256 + Number(octet), 0)
-  const base = ip - ip % size
-  return {
-    target: dotted(base) + '/' + prefix.value,
-    gateway: dotted(base + 1),
-    pool: { ipRangeStart: dotted(base + 2), ipRangeEnd: dotted(base + size - 2) },
-    count: size - 3,
-  }
-})
+const preview = computed(() => subnetPlan(address.value, prefix.value))
 
 async function apply() {
   const plan = preview.value
@@ -64,7 +42,7 @@ async function apply() {
     emit('updated', data)
     toast.add({ severity: 'success', summary: t('Subnet configured'), life: 2500 })
   } catch (err) {
-    toast.add({ severity: 'error', summary: t('Could not save change'), detail: errorMessage(err), life: 5000 })
+    toast.add({ severity: 'error', summary: t('Could not save change'), detail: t(errorMessage(err)), life: 5000 })
   } finally {
     saving.value = false
   }

@@ -144,9 +144,9 @@ function confirmDelete(user: PanelUser) {
             <Tag v-else severity="success" value="Active" />
           </template>
         </Column>
-        <Column header="" style="width: 120px">
+        <Column v-if="auth.owner" header="" style="width: 120px">
           <template #body="{ data }">
-            <Button icon="pi pi-key" text rounded aria-label="Reset password" @click="openReset(data)" />
+            <Button :disabled="data.name === auth.username" icon="pi pi-key" text rounded aria-label="Reset password" @click="openReset(data)" />
             <Button
               icon="pi pi-trash"
               severity="danger"

@@ -8,9 +8,9 @@ import { api, errorMessage } from '../api/client'
 import DataTable from 'primevue/datatable'
 import Column from 'primevue/column'
 import Button from 'primevue/button'
+import NetworkWizard from '../components/NetworkWizard.vue'
 import Tag from 'primevue/tag'
-import Dialog from 'primevue/dialog'
-import InputText from 'primevue/inputtext'
+import { useAuthStore } from '../stores/auth'
 import Skeleton from 'primevue/skeleton'
 
 interface NetworkSummary {
@@ -30,8 +30,8 @@ const incomplete = ref(false)
 const loading = ref(true)
 
 const createDialogOpen = ref(false)
-const newNetworkName = ref('')
-const creating = ref(false)
+const auth = useAuthStore()
+const firstRun = ref(false)
 
 async function loadNetworks() {
   loading.value = true
@@ -65,25 +65,24 @@ async function loadNetworks() {
   }
 }
 
-onMounted(loadNetworks)
-
-async function createNetwork() {
-  creating.value = true
+onMounted(async () => {
+  await loadNetworks()
+  if (incomplete.value || networks.value.length || auth.mustChangePassword) return
+  const key = 'orbit.wizard.' + auth.username
   try {
-    const { data: net } = await api.post('/networks', { name: newNetworkName.value || t('New network') })
-    createDialogOpen.value = false
-    newNetworkName.value = ''
-    if (net?.nwid) openNetwork(net)
-    else await loadNetworks()
-    toast.add({ severity: 'success', summary: t('Network created'), life: 3000 })
-  } catch (err) {
-    toast.add({ severity: 'error', summary: t('Could not create network'), detail: errorMessage(err), life: 5000 })
-  } finally {
-    creating.value = false
-  }
+    if (localStorage.getItem(key)) return
+    localStorage.setItem(key, 'seen')
+  } catch { /* A blocked browser store should not prevent setup. */ }
+  firstRun.value = true
+  createDialogOpen.value = true
+})
+
+function dismissWizard() {
+  createDialogOpen.value = false
+  firstRun.value = false
 }
 
-function openNetwork(network: NetworkSummary) {
+function openNetwork(network: { nwid: string }) {
   router.push({ name: 'network-detail', params: { id: network.nwid } })
 }
 </script>
@@ -135,15 +134,6 @@ function openNetwork(network: NetworkSummary) {
       </DataTable>
     </div>
 
-    <Dialog v-model:visible="createDialogOpen" :header="t('Add network')" modal style="width: min(420px, 92vw)">
-      <div class="zp-field">
-        <label for="newNetworkName">{{ t('Network name') }}</label>
-        <InputText id="newNetworkName" v-model="newNetworkName" fluid autofocus :placeholder="t('e.g. sample_net')" />
-      </div>
-      <div class="zp-row" style="justify-content: flex-end; margin-top: 18px">
-        <Button :label="t('Cancel')" severity="secondary" outlined @click="createDialogOpen = false" />
-        <Button :label="t('Create')" :loading="creating" @click="createNetwork" />
-      </div>
-    </Dialog>
+    <NetworkWizard v-if="createDialogOpen" :first-run="firstRun" @close="dismissWizard" @created="openNetwork" />
   </div>
 </template>

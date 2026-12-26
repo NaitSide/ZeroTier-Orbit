@@ -136,6 +136,15 @@ func (s *Server) handleToolCall(params json.RawMessage, username string, readOnl
 		p.Arguments = map[string]any{}
 	}
 
+	if mcpMutatingTools[p.Name] {
+		s.networkMu.Lock()
+		defer s.networkMu.Unlock()
+		if p.Name != "create_network" {
+			if err := s.mayWrite(argString(p.Arguments, "network_id"), argString(p.Arguments, "address"), false); err != nil {
+				return map[string]any{"content": []map[string]any{{"type": "text", "text": err.Error()}}, "isError": true}, nil
+			}
+		}
+	}
 	result, err := tool(s, username, p.Arguments)
 	if err != nil {
 		// A tool-execution failure is a normal (if unsuccessful) MCP
@@ -183,23 +192,31 @@ func argLimit(args map[string]any, key string, def int) int {
 type mcpToolHandler func(s *Server, username string, args map[string]any) (any, error)
 
 var mcpToolHandlers = map[string]mcpToolHandler{
-	"list_networks":              func(s *Server, _ string, _ map[string]any) (any, error) { return s.personalNetworks() },
-	"get_network":                func(s *Server, _ string, a map[string]any) (any, error) { return s.zt.GetNetwork(argString(a, "network_id")) },
-	"create_network":             mcpCreateNetwork,
-	"update_network":             mcpUpdateNetwork,
-	"delete_network":             mcpDeleteNetwork,
-	"list_members":               func(s *Server, _ string, a map[string]any) (any, error) { return s.networkMembers(argString(a, "network_id")) },
-	"get_member":                 func(s *Server, _ string, a map[string]any) (any, error) { return s.zt.GetMember(argString(a, "network_id"), argString(a, "address")) },
+	"list_networks": func(s *Server, _ string, _ map[string]any) (any, error) { return s.personalNetworks() },
+	"get_network": func(s *Server, _ string, a map[string]any) (any, error) {
+		return s.zt.GetNetwork(argString(a, "network_id"))
+	},
+	"create_network": mcpCreateNetwork,
+	"update_network": mcpUpdateNetwork,
+	"delete_network": mcpDeleteNetwork,
+	"list_members": func(s *Server, _ string, a map[string]any) (any, error) {
+		return s.networkMembers(argString(a, "network_id"))
+	},
+	"get_member": func(s *Server, _ string, a map[string]any) (any, error) {
+		return s.zt.GetMember(argString(a, "network_id"), argString(a, "address"))
+	},
 	"update_member":              mcpUpdateMember,
 	"delete_member":              mcpDeleteMember,
 	"list_organizations":         func(s *Server, username string, _ map[string]any) (any, error) { return s.orgs.ListForUser(username) },
 	"get_organization":           mcpGetOrganization,
 	"list_organization_networks": mcpListOrganizationNetworks,
-	"get_activity":               func(s *Server, _ string, a map[string]any) (any, error) { return s.audit.Recent(argLimit(a, "limit", 50)) },
+	"get_activity": func(s *Server, _ string, a map[string]any) (any, error) {
+		return s.audit.Recent(argLimit(a, "limit", 50))
+	},
 }
 
 func mcpCreateNetwork(s *Server, username string, args map[string]any) (any, error) {
-	net, err := s.zt.CreateNetwork(argString(args, "name"))
+	net, err := s.createNetwork(argString(args, "name"), argString(args, "subnet"))
 	if err != nil {
 		return nil, err
 	}
@@ -210,6 +227,9 @@ func mcpCreateNetwork(s *Server, username string, args map[string]any) (any, err
 func mcpUpdateNetwork(s *Server, username string, args map[string]any) (any, error) {
 	id := argString(args, "network_id")
 	fields := argObject(args, "fields")
+	if err := s.checkNetworkUpdate(id, fields); err != nil {
+		return nil, err
+	}
 	net, err := s.zt.UpsertNetwork(id, fields)
 	if err != nil {
 		return nil, err
@@ -291,7 +311,7 @@ var mcpTools = []map[string]any{
 	{
 		"name":        "create_network",
 		"description": "Create a new ZeroTier network.",
-		"inputSchema": objSchema(map[string]any{"name": strSchema("A human-readable name for the network")}, []string{"name"}),
+		"inputSchema": objSchema(map[string]any{"name": strSchema("A human-readable name for the network"), "subnet": strSchema("Optional private IPv4 CIDR /16 to /30, otherwise selected automatically")}, []string{"name"}),
 	},
 	{
 		"name":        "update_network",

@@ -30,7 +30,7 @@ async function patchNetwork(fields: Record<string, unknown>, successMessage?: st
     emit('updated')
     if (successMessage) toast.add({ severity: 'success', summary: successMessage, life: 2500 })
   } catch (err) {
-    toast.add({ severity: 'error', summary: t('Could not save change'), detail: errorMessage(err), life: 5000 })
+    toast.add({ severity: 'error', summary: t('Could not save change'), detail: t(errorMessage(err)), life: 5000 })
   } finally {
     saving.value = false
   }

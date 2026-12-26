@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { t } from '../i18n'
-import { onMounted, ref } from 'vue'
+import Menu from 'primevue/menu'
+import Dialog from 'primevue/dialog'
+import { computed, onMounted, ref } from 'vue'
 import { useToast } from 'primevue/usetoast'
 import { useConfirm } from 'primevue/useconfirm'
 import { api, errorMessage } from '../api/client'
@@ -37,7 +39,7 @@ async function load() {
     const { data } = await api.get<Member[]>(`/networks/${props.networkId}/members`)
     members.value = data
   } catch (err) {
-    toast.add({ severity: 'error', summary: t('Could not load members'), detail: errorMessage(err), life: 5000 })
+    toast.add({ severity: 'error', summary: t('Could not load members'), detail: t(errorMessage(err)), life: 5000 })
   } finally {
     loading.value = false
   }
@@ -50,7 +52,7 @@ async function patchMember(member: Member, fields: Record<string, unknown>) {
   try {
     await api.patch(`/networks/${props.networkId}/members/${member.address}`, fields)
   } catch (err) {
-    toast.add({ severity: 'error', summary: t('Could not update member'), detail: errorMessage(err), life: 5000 })
+    toast.add({ severity: 'error', summary: t('Could not update member'), detail: t(errorMessage(err)), life: 5000 })
     await load()
   }
 }
@@ -59,8 +61,35 @@ function onToggleAuthorized(member: Member) {
   patchMember(member, { authorized: member.authorized })
 }
 
-function onToggleBridge(member: Member) {
-  patchMember(member, { activeBridge: member.activeBridge })
+const actions = ref()
+const selected = ref<Member>()
+const advanced = ref(false)
+const bridge = ref(false)
+const saving = ref(false)
+const menuItems = computed(() => [
+  { label: t('Device settings'), icon: 'pi pi-sliders-h', command: () => {
+    bridge.value = !!selected.value!.activeBridge
+    advanced.value = true
+  } },
+  { separator: true },
+  { label: t('Remove member'), icon: 'pi pi-trash', command: () => confirmDelete(selected.value!) },
+])
+
+function showActions(event: Event, member: Member) {
+  selected.value = member
+  actions.value.show(event)
+}
+
+async function saveBridge() {
+  const member = selected.value!
+  saving.value = true
+  try {
+    await api.patch('/networks/' + props.networkId + '/members/' + member.address, { activeBridge: bridge.value })
+    member.activeBridge = bridge.value
+    advanced.value = false
+  } catch (e) {
+    toast.add({ severity: 'error', summary: t('Could not update member'), detail: t(errorMessage(e)), life: 5000 })
+  } finally { saving.value = false }
 }
 
 let nameTimers: Record<string, ReturnType<typeof setTimeout>> = {}
@@ -78,11 +107,12 @@ function confirmDelete(member: Member) {
     rejectProps: { severity: 'secondary', outlined: true, label: t('Cancel') },
     accept: async () => {
       try {
+        clearTimeout(nameTimers[member.address])
         await api.delete(`/networks/${props.networkId}/members/${member.address}`)
         await load()
         toast.add({ severity: 'success', summary: t('Member removed'), life: 3000 })
       } catch (err) {
-        toast.add({ severity: 'error', summary: t('Could not remove member'), detail: errorMessage(err), life: 5000 })
+        toast.add({ severity: 'error', summary: t('Could not remove member'), detail: t(errorMessage(err)), life: 5000 })
       }
     },
   })
@@ -119,11 +149,6 @@ function confirmDelete(member: Member) {
           <Checkbox v-model="data.authorized" binary @change="onToggleAuthorized(data)" />
         </template>
       </Column>
-      <Column :header="t('Bridge')" style="width: 90px">
-        <template #body="{ data }">
-          <Checkbox v-model="data.activeBridge" binary @change="onToggleBridge(data)" />
-        </template>
-      </Column>
       <Column :header="t('IP assignment')">
         <template #body="{ data }">
           <span class="zp-mono">{{ (data.ipAssignments || []).join(', ') || '—' }}</span>
@@ -136,10 +161,21 @@ function confirmDelete(member: Member) {
       </Column>
       <Column header="" style="width: 50px">
         <template #body="{ data }">
-          <Button icon="pi pi-trash" severity="danger" text rounded :aria-label="t('Remove member')" @click="confirmDelete(data)" />
+          <Button icon="pi pi-ellipsis-v" severity="secondary" text rounded aria-haspopup="menu"
+            :aria-label="t('Device actions') + ' · ' + (data.name || data.address)" @click="showActions($event, data)" />
         </template>
       </Column>
     </DataTable>
+    <Menu ref="actions" :model="menuItems" popup />
+    <Dialog v-model:visible="advanced" :header="t('Device settings')" modal :style="{ width: 'min(440px, 94vw)' }" :closable="!saving" :close-on-escape="!saving">
+      <p class="zp-mono">{{ [selected?.name, selected?.address].filter(Boolean).join(' · ') }}</p>
+      <label class="zp-row"><Checkbox v-model="bridge" binary :disabled="saving" /> {{ t('Allow Ethernet bridging') }}</label>
+      <p class="zp-page-subtitle">{{ t('Only for devices with a bridge configured in the operating system. This does not share routed networks.') }}</p>
+      <template #footer>
+        <Button :label="t('Cancel')" text :disabled="saving" @click="advanced = false" />
+        <Button :label="t('Save')" :loading="saving" :disabled="bridge === !!selected?.activeBridge" @click="saveBridge" />
+      </template>
+    </Dialog>
   </div>
 </template>
 

@@ -24,7 +24,6 @@ source "${REPO_ROOT}/lib/authorize.sh"
 source "${REPO_ROOT}/lib/gateway.sh"
 # shellcheck source=lib/status.sh
 source "${REPO_ROOT}/lib/status.sh"
-source "${REPO_ROOT}/lib/vpn.sh"
 
 print_help() {
   cat <<'EOF'
@@ -39,8 +38,6 @@ Orbit
   ./install.sh authorize-node --network-id <NETWORK_ID> --node-id <NODE_ID> [--ip <IP>]
   ./install.sh orbit-install
   ./install.sh moon
-  ./install.sh gateway
-  ./install.sh vpn-edition
   ./install.sh status
   ./install.sh help
 
@@ -52,8 +49,6 @@ Orbit
   authorize-node   Одобрить узел на локальном Controller.
   orbit-install  Установить Orbit на локальном Controller.
   moon             Создать Moon на Controller или подключить её на узле.
-  gateway          Настроить, проверить или отключить IPv4-шлюз ZeroTier.
-  vpn-edition      Настроить контроллер, сеть, Moon, шлюз и DNS.
 EOF
 }
 
@@ -63,31 +58,6 @@ menu_text() {
   else
     printf '%s' "$1"
   fi
-}
-
-advanced_menu() {
-  local choice
-  while true; do
-    cat <<EOF
-
-$(menu_text "Дополнительные настройки" "Advanced settings")
-
-1) $(menu_text "Настроить Moon на контроллере или клиенте" "Set up Moon on the controller or client")
-2) $(menu_text "Настроить этот сервер как шлюз в интернет" "Use this server as an internet gateway")
-3) $(menu_text "VPN Edition — настроить VPN с нуля" "VPN Edition — set up a VPN from scratch")
-
-0) $(menu_text "Назад" "Back")
-
-EOF
-    choice="$(read_user_input "$(menu_text 'Выберите пункт' 'Choose an option') [0-3]: ")"
-    case "${choice}" in
-      1) configure_moon_interactive ;;
-      2) configure_gateway_interactive ;;
-      3) vpn_edition_interactive ;;
-      0) return 0 ;;
-      *) log_warn "$(menu_text 'Неизвестный пункт меню' 'Unknown option'): ${choice}" ;;
-    esac
-  done
 }
 
 show_connection_steps() {
@@ -128,7 +98,7 @@ ZeroTier Orbit v${NAIT_ZTR_INSTALLER_VERSION}
 1) $(menu_text "Установить/обновить Orbit" "Install/update Orbit")
 2) ${client_action}
 3) $(menu_text "Проверить статус" "Check status")
-4) $(menu_text "Дополнительные настройки" "Advanced settings")
+4) $(menu_text "Настроить Moon" "Set up Moon")
 
 0) $(menu_text "Выход" "Exit")
 
@@ -151,11 +121,10 @@ EOF
         wait_for_menu
         ;;
       3) show_status; wait_for_menu ;;
-      4) advanced_menu ;;
+      4) configure_moon_interactive ;;
       0|11) return 0 ;;
       # Совместимость с прежними номерами сценариев установки.
       6) install_orbit_interactive ;;
-      10) vpn_edition_interactive ;;
       12) install_controller_interactive controller-only ;;
       *) log_warn "$(menu_text 'Неизвестный пункт меню' 'Unknown option'): ${choice}" ;;
     esac
@@ -222,21 +191,6 @@ dispatch() {
         die "Команда status не принимает аргументы."
       fi
       show_status
-      ;;
-    gateway)
-      shift
-      [[ "$#" -eq 0 ]] || die "Команда gateway не принимает аргументы."
-      configure_gateway_interactive
-      ;;
-    vpn-edition)
-      shift
-      [[ "$#" -eq 0 ]] || die "Команда vpn-edition не принимает аргументы."
-      vpn_edition_interactive
-      ;;
-    vpn-edition-run)
-      shift
-      [[ "$#" -eq 0 ]] || die "Команда vpn-edition-run не принимает аргументы."
-      vpn_edition_run
       ;;
     help|-h|--help)
       print_help

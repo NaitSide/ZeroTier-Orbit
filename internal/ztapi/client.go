@@ -122,6 +122,10 @@ func (c *Client) GetNetwork(id string) (map[string]any, error) {
 
 // CreateNetwork lets the local controller allocate the low 24 bits.
 func (c *Client) CreateNetwork(name string) (map[string]any, error) {
+	return c.CreateConfiguredNetwork(map[string]any{"name": name})
+}
+
+func (c *Client) CreateConfiguredNetwork(fields map[string]any) (map[string]any, error) {
 	status, err := c.Status()
 	if err != nil {
 		return nil, fmt.Errorf("reading controller status: %w", err)
@@ -130,7 +134,7 @@ func (c *Client) CreateNetwork(name string) (map[string]any, error) {
 	if _, err := hex.DecodeString(address); len(address) != 10 || err != nil {
 		return nil, fmt.Errorf("invalid ZeroTier controller address")
 	}
-	return c.UpsertNetwork(address+"______", map[string]any{"name": name})
+	return c.UpsertNetwork(address+"______", fields)
 }
 
 // UpsertNetwork creates a network (controller address + six underscores) or updates one,

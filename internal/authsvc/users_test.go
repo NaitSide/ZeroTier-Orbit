@@ -156,3 +156,31 @@ func TestUserStoreCount(t *testing.T) {
 		t.Fatalf("Count = %d, want 1", count)
 	}
 }
+
+func TestOwnerUpgrade(t *testing.T) {
+	t.Setenv("ORBIT_OWNER", "")
+	for _, multiple := range []bool{false, true} {
+		s := newTestUserStore(t)
+		legacy := map[string]User{"a": {Name: "a"}}
+		if multiple {
+			legacy["b"] = User{Name: "b"}
+		}
+		if err := s.save(legacy); err != nil {
+			t.Fatal(err)
+		}
+		s, err := NewUserStore(s.path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s.IsOwner("a") == multiple || s.IsOwner("b") {
+			t.Fatal("unexpected legacy owner")
+		}
+		if multiple {
+			t.Setenv("ORBIT_OWNER", "b")
+			s, err = NewUserStore(s.path)
+			if err != nil || !s.IsOwner("b") || s.IsOwner("a") {
+				t.Fatal("owner selection failed", err)
+			}
+		}
+	}
+}

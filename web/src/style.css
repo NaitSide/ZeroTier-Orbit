@@ -317,3 +317,5 @@ body {
 .p-datatable-table {
   min-width: 480px;
 }
+
+.zp-page .p-tag { font-weight: 400; }
