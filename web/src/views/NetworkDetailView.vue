@@ -169,15 +169,12 @@ function confirmDeleteNetwork() {
       </div>
 
       <Tabs v-model:value="tab">
-        <div class="zp-row-between">
-          <TabList style="min-width: 0; flex: 1 1 460px" scrollable>
-            <Tab value="overview">{{ t('Overview') }}</Tab>
-            <Tab value="members">{{ t('Members') }}</Tab>
-            <Tab value="settings">{{ t('Subnet settings') }}</Tab>
-            <Tab value="advanced">{{ t('Advanced') }}</Tab>
-          </TabList>
-          <Button v-if="tab === 'members'" icon="pi pi-plus" :label="t('Add member')" @click="address = ''; invite = true" />
-        </div>
+        <TabList scrollable>
+          <Tab value="overview">{{ t('Overview') }}</Tab>
+          <Tab value="members">{{ t('Members') }}</Tab>
+          <Tab value="settings">{{ t('Subnet settings') }}</Tab>
+          <Tab value="advanced">{{ t('Advanced') }}</Tab>
+        </TabList>
         <TabPanels>
           <TabPanel value="overview">
             <div class="zp-card">
@@ -195,7 +192,7 @@ function confirmDeleteNetwork() {
           </TabPanel>
 
           <TabPanel value="members">
-            <NetworkMembers ref="members" :network-id="id" :controller-address="controllerAddress" />
+            <NetworkMembers ref="members" :network-id="id" :controller-address="controllerAddress" @add="address = ''; invite = true" />
           </TabPanel>
 
           <TabPanel value="settings">

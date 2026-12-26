@@ -25,6 +25,7 @@ const status = computed(() => {
 <style scoped>
 .pill {
   display: inline-flex;
+  white-space: nowrap;
   align-items: center;
   gap: 6px;
   padding: 3px 10px;

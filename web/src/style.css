@@ -40,7 +40,12 @@ html.zp-dark {
   --p-primary-800: #166534;
   --p-primary-900: #14532d;
   --p-primary-950: #052e16;
+  --zp-menu: #0b0d11;
+  --zp-nav-text: var(--zp-text);
   --zp-surface: var(--p-surface-900);
+  --p-tag-info-background: var(--p-surface-700);
+  --p-tag-info-color: var(--zp-text);
+  --p-datatable-border-color: var(--zp-border);
   --zp-border: var(--p-surface-700);
   --zp-text: var(--p-surface-0);
   --zp-text-muted: var(--p-surface-400);
@@ -54,7 +59,7 @@ html.zp-dark {
   --zp-offline-text: #fda4af;
   --zp-remove-hover: var(--p-red-300);
   --zp-remove-bg: var(--zp-offline-bg);
-  --zp-address: var(--p-surface-100);
+  --zp-address: var(--zp-text);
   --zp-hub-border: var(--p-surface-600);
   --zp-language: var(--p-primary-color);
   --zp-language-bg: var(--p-surface-800);

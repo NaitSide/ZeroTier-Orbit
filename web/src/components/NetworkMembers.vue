@@ -14,6 +14,8 @@ import StatusPill from './StatusPill.vue'
 
 const props = defineProps<{ networkId: string; controllerAddress?: string }>()
 
+defineEmits<{ add: [] }>()
+
 interface Member {
   id: string
   address: string
@@ -89,8 +91,9 @@ function confirmDelete(member: Member) {
 
 <template>
   <div class="zp-card" style="padding: 0">
-    <div style="padding: 18px 22px 0">
-      <p class="zp-card-title" style="margin-bottom: 4px">{{ t('Members') }} ({{ members.length }})</p>
+    <div class="members-header">
+      <p class="zp-card-title">{{ t('Members') }} ({{ members.length }})</p>
+      <Button class="add-member" size="small" icon="pi pi-plus" :label="t('Add member')" @click="$emit('add')" />
     </div>
 
     <div v-if="loading" style="padding: 18px 22px">
@@ -139,3 +142,19 @@ function confirmDelete(member: Member) {
     </DataTable>
   </div>
 </template>
+
+<style scoped>
+.members-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 14px 16px 0;
+}
+.zp-card-title { margin: 0 }
+.add-member { min-height: 34px }
+@media (max-width: 540px) {
+  .add-member { width: 100%; min-height: 44px }
+}
+</style>

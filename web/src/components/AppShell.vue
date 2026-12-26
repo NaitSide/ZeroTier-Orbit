@@ -172,7 +172,7 @@ async function createOrganization() {
   display: flex;
   align-items: center;
   gap: 4px;
-  background: #0f172a;
+  background: var(--zp-menu, #0f172a);
   padding: 0 6px;
   height: 52px;
   position: sticky;
@@ -188,7 +188,7 @@ async function createOrganization() {
   justify-content: center;
   background: transparent;
   border: none;
-  color: #e2e8f0;
+  color: var(--zp-nav-text, #e2e8f0);
   font-size: 18px;
   cursor: pointer;
   border-radius: 8px;
@@ -221,8 +221,8 @@ async function createOrganization() {
   left: 0;
   width: 84vw;
   max-width: 280px;
-  background: #0f172a;
-  color: #e2e8f0;
+  background: var(--zp-menu, #0f172a);
+  color: var(--zp-nav-text, #e2e8f0);
   display: flex;
   flex-direction: column;
   padding: 10px 12px 16px;
@@ -311,7 +311,7 @@ async function createOrganization() {
   background-clip: padding-box;
 }
 .nav-add:hover {
-  color: #e2e8f0;
+  color: var(--zp-nav-text, #e2e8f0);
   background-color: rgba(255, 255, 255, 0.08);
 }
 
@@ -321,7 +321,7 @@ async function createOrganization() {
   gap: 10px;
   padding: 10px 7px;
   border-radius: 8px;
-  color: #cbd5e1;
+  color: var(--zp-nav-text, #cbd5e1);
   text-decoration: none;
   font-size: 14.5px;
   font-weight: 500;
@@ -361,7 +361,7 @@ async function createOrganization() {
   gap: 8px;
   background: transparent;
   border: none;
-  color: #e2e8f0;
+  color: var(--zp-nav-text, #e2e8f0);
   font-size: 13.5px;
   padding: 10px 8px;
   border-radius: 7px;

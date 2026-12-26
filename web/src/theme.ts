@@ -14,19 +14,41 @@ export function toggleTheme() {
 }
 
 export const ztpanelTheme = definePreset(Aura, {
+  components: {
+    button: {
+      colorScheme: {
+        dark: {
+          root: {
+            primary: {
+              background: '{primary.700}',
+              borderColor: '{primary.700}',
+              hoverBackground: '{primary.800}',
+              hoverBorderColor: '{primary.800}',
+              activeBackground: '{primary.900}',
+              activeBorderColor: '{primary.900}',
+            },
+          },
+        },
+      },
+    },
+  },
   semantic: {
     colorScheme: {
       dark: {
         surface: {
-          0: '#ffffff', 50: '#f8fafc', 100: '#f1f5f9', 200: '#e2e8f0',
-          300: '#cbd5e1', 400: '#a6b4c8', 500: '#8292a9', 600: '#50617a',
-          700: '#314158', 800: '#223149', 900: '#162237', 950: '#101b2e',
+          0: '#e8eaed', 50: '#f8fafc', 100: '#e8eaed', 200: '#dfe2e7',
+          300: '#c7ccd5', 400: '#a0a7b4', 500: '#818895', 600: '#4a505e',
+          700: '#3a3f4b', 800: '#30343e', 900: '#23262e', 950: 'var(--zp-bg)',
+        },
+        formField: {
+          background: '{surface.950}',
+          borderColor: '{surface.600}',
         },
         primary: {
           color: '{primary.500}',
           hoverColor: '{primary.400}',
           activeColor: '{primary.600}',
-          contrastColor: '#071a10',
+          contrastColor: '#ffffff',
         },
       },
     },
