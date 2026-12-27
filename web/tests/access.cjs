@@ -99,8 +99,13 @@ async function check(browser, baseURL) {
   await page.getByText('Добавить в группу', { exact: true }).click()
   await dialog.getByRole('combobox').click()
   await page.getByRole('option', { name: 'Alpha' }).click()
+  await dialog.locator('.group-access').waitFor()
+  const gap = await dialog.evaluate(el => el.querySelector('.group-access').getBoundingClientRect().top - el.querySelector('.p-select').getBoundingClientRect().bottom)
+  assert(Math.abs(gap - 12) < 0.1)
+  assert.match(await dialog.locator('.group-access').innerText(), /^Alpha — участники/)
   await dialog.getByRole('button', { name: 'Добавить', exact: true }).click()
   await row.getByText('Alpha').waitFor()
+
   await personalActions()
   await page.getByText('Убрать из группы', { exact: true }).click()
   await page.getByRole('alertdialog').getByRole('button', { name: 'Убрать' }).click()
@@ -114,6 +119,12 @@ async function check(browser, baseURL) {
   await title('Alpha')
   await table.getByText('Alpha network').waitFor()
   await button('Добавить сеть').click()
+  await page.locator('.group-add-menu').waitFor()
+  await page.waitForFunction(() => {
+    const menu = document.querySelector('.group-add-menu').getBoundingClientRect()
+    const anchor = [...document.querySelectorAll('button')].find(item => item.innerText.trim() === 'Добавить сеть').getBoundingClientRect()
+    return Math.abs(Math.max(menu.top - anchor.bottom, anchor.top - menu.bottom) - 4) < 0.1
+  })
   await page.getByText('Выбрать существующую', { exact: true }).click()
   await dialog.getByRole('combobox').click()
   assert.equal(await page.getByRole('option').count(), 1)
@@ -136,8 +147,18 @@ async function check(browser, baseURL) {
   await page.goForward()
   await title('Alpha')
   await tab('Настройки')
+  assert.equal(await page.locator('#org-name').count(), 0)
+  await button('Переименовать группу').click()
+  await page.locator('#org-name:focus').waitFor()
+  await page.setViewportSize({ width: 390, height: 844 })
+  assert(await page.locator('.group-settings').evaluate(el => el.scrollWidth <= el.clientWidth))
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.locator('#org-name').fill('Cancelled')
+  await page.locator('#org-name').press('Escape')
+  await title('Alpha')
+  await button('Переименовать группу').click()
   await page.locator('#org-name').fill('Alpha edited')
-  await button('Сохранить').click()
+  await button('Сохранить название').click()
   await title('Alpha edited')
   await nav('Alpha edited').waitFor()
   await actions()
@@ -153,8 +174,9 @@ async function check(browser, baseURL) {
   await nav('Alpha edited').click()
   await table.getByText('Alpha network').waitFor()
   await tab('Настройки')
+  await button('Переименовать группу').click()
   await page.locator('#org-name').fill('Alpha')
-  await button('Сохранить').click()
+  await button('Сохранить название').click()
   await title('Alpha')
   await page.setViewportSize({ width: 390, height: 844 })
   const mobileIcon = page.locator('header a[href="/"] img').first()
@@ -250,6 +272,12 @@ async function check(browser, baseURL) {
   for (const theme of ['light', 'dark']) {
     await page.evaluate(value => localStorage.setItem('orbit.theme', value), theme)
     await page.goto('/users')
+    const icons = page.locator('tbody tr').first().locator('button svg')
+    await icons.nth(1).waitFor()
+    const [key, trash] = await Promise.all([icons.first().boundingBox(), icons.nth(1).boundingBox()])
+    assert.equal(key.height, 18)
+    assert.equal(trash.height, 19)
+    assert(Math.abs(key.y + key.height / 2 - trash.y - trash.height / 2) <= 0.5)
     await button('Добавить пользователя').click()
     await page.locator('#newUserName').fill('qa')
     await page.locator('#newUserPassword').fill('test-password')
@@ -363,6 +391,52 @@ async function check(browser, baseURL) {
   console.log('Owner, viewer, first password change, account switch, organization removal and direct links OK')
 }
 
+async function checkAwg(browser, baseURL, mode) {
+  const page = await browser.newPage({ baseURL, locale: 'ru-RU' })
+  page.setDefaultTimeout(7500)
+  const errors = []
+  page.on('pageerror', err => errors.push(err.message))
+  const setup = await page.request.post('/api/setup', { data: { username: 'owner', password: 'owner-fixture' } })
+  assert.equal(setup.status(), 201)
+  await page.goto('/')
+  const dialog = page.getByRole('dialog')
+  if (mode === 'both') {
+    await page.getByText('Personal', { exact: true }).waitFor()
+    await page.getByRole('button', { name: 'Создать сеть' }).click()
+    await dialog.locator('#wizard-engine').click()
+    await page.getByRole('option', { name: 'AmneziaWG' }).click()
+  } else {
+    await dialog.waitFor()
+    assert.equal(await page.locator('#wizard-engine, a[href="/moons"]').count(), 0)
+  }
+  await dialog.locator('#wizard-name').fill('AWG lab')
+  await dialog.getByText('10.0.77.1 – 10.0.77.254', { exact: true }).waitFor()
+  await dialog.getByRole('button', { name: 'Создать', exact: true }).click()
+  await page.getByRole('button', { name: 'Добавить устройство' }).click()
+  await dialog.locator('#device-name').fill('station')
+  await dialog.locator('#device-ip').fill('10.0.77.1')
+  await dialog.locator('label[for=device-monitor]').click()
+  const file = page.waitForEvent('download')
+  await dialog.getByRole('button', { name: 'Создать и скачать профиль' }).click()
+  const download = await file
+  assert.match(download.suggestedFilename(), /^orbit-[a-f0-9]{8}\.conf$/)
+  const text = fs.readFileSync(await download.path(), 'utf8')
+  assert(text.includes('Address = 10.0.77.1/32') && text.includes('AllowedIPs = 10.0.77.0/24'))
+  await download.delete()
+  await page.reload()
+  const row = page.getByRole('row').filter({ hasText: 'station' })
+  await row.getByText('Станция мониторинга').waitFor()
+  await row.getByText('Ещё не подключалось').waitFor()
+  await row.getByRole('button', { name: 'Отозвать доступ' }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Отозвать доступ' }).click()
+  await row.waitFor({ state: 'detached' })
+  await page.goto('/')
+  await page.getByText('AWG lab').waitFor()
+  if (mode === 'both') await page.getByText('Personal', { exact: true }).waitFor()
+  assert.deepEqual(errors, [])
+  console.log(mode, 'wizard, static .1, profile download, persisted device, revocation OK')
+}
+
 async function main() {
   assert(process.argv[2], 'Pass the path to the locally built Orbit executable')
   const binary = fs.realpathSync(process.argv[2])
@@ -377,9 +451,19 @@ async function main() {
     const address = await listen(reservation)
     await new Promise(resolve => reservation.close(resolve))
     const baseURL = 'http://' + address
+    const mode = process.argv[3] || 'zerotier'
+    let endpoint = ''
+    if (mode !== 'zerotier') {
+      const udp = require('node:dgram').createSocket('udp4')
+      udp.bind(0, '127.0.0.1')
+      await once(udp, 'listening')
+      endpoint = '127.0.0.1:' + udp.address().port
+      await new Promise(resolve => udp.close(resolve))
+    }
     child = spawn(binary, [], {
       cwd: dir, windowsHide: true, stdio: 'ignore',
-      env: { ...process.env, ORBIT_DATA_DIR: dir, ORBIT_ZT_AUTHTOKEN: token, ORBIT_LISTEN: address,
+      env: { ...process.env, ORBIT_DATA_DIR: dir, ORBIT_ENGINES: mode, ORBIT_AWG_ENDPOINT: endpoint,
+        ORBIT_ZT_AUTHTOKEN: mode === 'amneziawg' ? path.join(dir, 'absent') : token, ORBIT_LISTEN: address,
         ORBIT_ZT_URL: 'http://' + controller, ORBIT_GATEWAY_SOCKET: '', ORBIT_OWNER: '' },
     })
     for (let i = 0; i < 100; i++) {
@@ -389,7 +473,8 @@ async function main() {
       await new Promise(resolve => setTimeout(resolve, 100))
     }
     browser = await chromium.launch({ channel: 'chrome', headless: true })
-    await check(browser, baseURL)
+    if (mode === 'zerotier') await check(browser, baseURL)
+    else await checkAwg(browser, baseURL, mode)
   } finally {
     if (browser) await browser.close()
     if (child && child.exitCode == null && child.pid) {

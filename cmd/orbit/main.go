@@ -1,16 +1,18 @@
-// Orbit is a self-hosted web UI for a ZeroTier network controller:
-// a single Go binary serving a JSON API backed by the controller's
-// local socket, plus the embedded Vue frontend.
+// Orbit serves the embedded panel and its enabled network engines.
 package main
 
 import (
 	"log"
 	"net/http"
+	"net/netip"
+	"os"
+	"path/filepath"
 
 	"github.com/antonio-damaso/ztpanel/internal/api"
 	"github.com/antonio-damaso/ztpanel/internal/apitoken"
 	"github.com/antonio-damaso/ztpanel/internal/auditsvc"
 	"github.com/antonio-damaso/ztpanel/internal/authsvc"
+	"github.com/antonio-damaso/ztpanel/internal/awg"
 	"github.com/antonio-damaso/ztpanel/internal/config"
 	"github.com/antonio-damaso/ztpanel/internal/orgsvc"
 	"github.com/antonio-damaso/ztpanel/internal/ztapi"
@@ -24,9 +26,30 @@ func main() {
 		log.Fatalf("could not prepare data dir %s: %v", cfg.DataDir, err)
 	}
 
-	zt, err := ztapi.New(cfg.ZTControllerURL, cfg.ZTAuthTokenPath)
-	if err != nil {
-		log.Fatalf("could not connect to zerotier controller: %v", err)
+	var zt *ztapi.Client
+	var hub *awg.Hub
+	var err error
+	mode := os.Getenv("ORBIT_ENGINES")
+	switch mode {
+	case "", "zerotier", "both":
+		zt, err = ztapi.New(cfg.ZTControllerURL, cfg.ZTAuthTokenPath)
+		if err != nil {
+			log.Fatalf("could not connect to zerotier controller: %v", err)
+		}
+	case "amneziawg":
+	default:
+		log.Fatal("invalid ORBIT_ENGINES")
+	}
+	if mode == "both" || mode == "amneziawg" {
+		endpoint, err := netip.ParseAddrPort(os.Getenv("ORBIT_AWG_ENDPOINT"))
+		if err != nil {
+			log.Fatal("ORBIT_AWG_ENDPOINT must be IPv4:port")
+		}
+		hub, err = awg.Open(filepath.Join(cfg.DataDir, "amneziawg.json"), endpoint)
+		if err != nil {
+			log.Fatalf("AmneziaWG startup failed: %v", err)
+		}
+		defer hub.Close()
 	}
 
 	users, err := authsvc.NewUserStore(cfg.UsersFile())
@@ -54,7 +77,7 @@ func main() {
 		log.Fatalf("could not open API token store: %v", err)
 	}
 
-	apiServer := api.NewServer(zt, users, sessions, orgs, audit, tokens)
+	apiServer := api.NewServer(zt, users, sessions, orgs, audit, tokens, hub)
 	webServer := web.Handler()
 
 	mux := http.NewServeMux()
@@ -63,7 +86,7 @@ func main() {
 	mux.Handle("/healthz", apiServer)
 	mux.Handle("/", webServer)
 
-	log.Printf("Orbit listening on %s (controller: %s)", cfg.ListenAddr, cfg.ZTControllerURL)
+	log.Printf("Orbit listening on %s (ZeroTier=%t, AmneziaWG=%t)", cfg.ListenAddr, zt != nil, hub != nil)
 	if err := http.ListenAndServe(cfg.ListenAddr, mux); err != nil {
 		log.Fatal(err)
 	}

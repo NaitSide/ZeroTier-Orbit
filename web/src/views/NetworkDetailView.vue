@@ -13,6 +13,7 @@ import AccordionHeader from 'primevue/accordionheader'
 import AccordionContent from 'primevue/accordioncontent'
 import Dialog from 'primevue/dialog'
 import { Copy } from '@lucide/vue'
+import AwgDevices from '../components/AwgDevices.vue'
 import NetworkActivity from '../components/NetworkActivity.vue'
 import CopyValue from '../components/CopyValue.vue'
 import SubnetSettings from '../components/SubnetSettings.vue'
@@ -94,7 +95,7 @@ async function load() {
   try {
     const [{ data: net }, { data: status }] = await Promise.all([
       api.get(`/networks/${props.id}`, { timeout: 25_000 }),
-      auth.owner ? api.get('/status', { timeout: 25_000 }) : { data: { address: props.id.slice(0, 10) } },
+      auth.owner && !props.id.startsWith('awg-') ? api.get('/status', { timeout: 25_000 }) : { data: { address: props.id.slice(0, 10) } },
     ])
     denied.value = false
     network.value = net
@@ -201,7 +202,9 @@ function confirmDeleteNetwork() {
         </div>
       </div>
 
-      <Tabs class="zp-section-tabs" v-model:value="tab">
+      <AwgDevices v-if="network.engine === 'amneziawg'" :network-id="id" :subnet="network.routes[0].target"
+        :list="list" @delete-network="confirmDeleteNetwork" />
+      <Tabs v-else class="zp-section-tabs" v-model:value="tab">
         <TabList scrollable>
           <Tab value="overview">{{ t('Overview') }}</Tab>
           <Tab value="members">{{ t('Members') }}</Tab>
@@ -265,7 +268,7 @@ function confirmDeleteNetwork() {
           </TabPanel>
         </TabPanels>
       </Tabs>
-      <Dialog v-if="auth.owner" v-model:visible="invite" modal :header="t('Add member')" style="width: min(460px, 94vw)">
+      <Dialog v-if="auth.owner && network.engine !== 'amneziawg'" v-model:visible="invite" modal :header="t('Add member')" style="width: min(460px, 94vw)">
         <p>{{ t('In ZeroTier on your device, select Join Network and enter the network ID:') }}</p>
         <CopyValue :value="id" />
         <p>{{ t('Then approve the request in the Members tab.') }}</p>

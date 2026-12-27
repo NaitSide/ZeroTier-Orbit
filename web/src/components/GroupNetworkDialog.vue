@@ -86,8 +86,8 @@ async function save() {
         :placeholder="t('Select a group')" :emptyMessage="t('Create another group first')" :aria-label="t('Group')" fluid :disabled="saving" />
       <p v-if="network?.organization">{{ t('Current group') }} · {{ network.organization }}</p>
       <p v-if="network?.groupId" class="zp-page-subtitle">{{ t('Group members will lose access to this network in Orbit.') }}</p>
-      <p v-if="!create && target" class="zp-page-subtitle">
-        <strong>{{ target.name }}</strong> · {{ t('Group members will see this network and its devices in Orbit.') }}
+      <p v-if="!create && target" class="zp-page-subtitle group-access">
+        <strong>{{ target.name }}</strong> — {{ t('group members will see this network and its devices in Orbit.') }}
       </p>
       <p v-if="error" role="alert">{{ error }}</p>
       <div class="zp-row" style="justify-content: flex-end; margin-top: 16px">
@@ -102,4 +102,5 @@ async function save() {
 
 <style scoped>
 .network { overflow-wrap: anywhere; margin: 0 0 1rem }
+.group-access { margin-top: 12px; line-height: 1.45; overflow-wrap: anywhere }
 </style>

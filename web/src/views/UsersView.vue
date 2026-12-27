@@ -11,7 +11,7 @@ import Column from 'primevue/column'
 import Button from 'primevue/button'
 import Dialog from 'primevue/dialog'
 import InputText from 'primevue/inputtext'
-import { KeySquare } from '@lucide/vue'
+import { KeySquare, Trash2 } from '@lucide/vue'
 import PasswordField from '../components/PasswordField.vue'
 import Checkbox from 'primevue/checkbox'
 import Tag from 'primevue/tag'
@@ -144,19 +144,21 @@ function confirmDelete(user: PanelUser) {
         </Column>
         <Column v-if="auth.owner" header="" style="width: 120px">
           <template #body="{ data }">
-            <Button :disabled="data.name === auth.username" text rounded
-              :aria-label="t('Set password')" :title="t('Set password')" @click="openReset(data)">
-              <template #icon><KeySquare :size="19" aria-hidden="true" /></template>
-            </Button>
-            <Button
-              icon="pi pi-trash"
-              severity="danger"
-              text
-              rounded
-              :aria-label="t('Delete user')" :title="t('Delete user')"
-              :disabled="data.name === auth.username"
-              @click="confirmDelete(data)"
-            />
+            <div style="display: flex; align-items: center; gap: 4px">
+              <Button :disabled="data.name === auth.username" text rounded
+                :aria-label="t('Set password')" :title="t('Set password')" @click="openReset(data)">
+                <template #icon><KeySquare :size="18" aria-hidden="true" /></template>
+              </Button>
+              <Button
+                severity="danger"
+                text
+                rounded
+                :aria-label="t('Delete user')" :title="t('Delete user')"
+                :disabled="data.name === auth.username"
+                @click="confirmDelete(data)">
+                <template #icon><Trash2 :size="19" aria-hidden="true" /></template>
+              </Button>
+            </div>
           </template>
         </Column>
       </DataTable>

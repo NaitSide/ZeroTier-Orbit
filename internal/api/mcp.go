@@ -87,7 +87,7 @@ func (s *Server) dispatchMCP(method string, params json.RawMessage, u caller) (a
 	case "tools/list":
 		tools := make([]map[string]any, 0, len(mcpTools))
 		for _, tool := range mcpTools {
-			if u.mayUseTool(toString(tool["name"])) {
+			if name := toString(tool["name"]); u.mayUseTool(name) && (s.zt != nil || !mcpMutatingTools[name]) {
 				tools = append(tools, tool)
 			}
 		}
@@ -137,7 +137,7 @@ func (s *Server) handleToolCall(params json.RawMessage, u caller) (any, *jsonrpc
 	if !ok {
 		return nil, &jsonrpcError{Code: -32602, Message: "unknown tool: " + p.Name}
 	}
-	if !u.mayUseTool(p.Name) {
+	if !u.mayUseTool(p.Name) || (s.zt == nil && mcpMutatingTools[p.Name]) {
 		return toolFailure("access denied"), nil
 	}
 	if p.Arguments == nil {
@@ -146,7 +146,7 @@ func (s *Server) handleToolCall(params json.RawMessage, u caller) (any, *jsonrpc
 
 	if p.Name == "get_network" || p.Name == "get_member" || p.Name == "list_members" {
 		if !s.canReadNetwork(u, argString(p.Arguments, "network_id")) ||
-			(p.Name == "get_member" && !memberIDPattern.MatchString(argString(p.Arguments, "address"))) {
+			(p.Name == "get_member" && (!networkIDPattern.MatchString(argString(p.Arguments, "network_id")) || !memberIDPattern.MatchString(argString(p.Arguments, "address")))) {
 			return toolFailure("access denied"), nil
 		}
 	}
@@ -212,7 +212,7 @@ type mcpToolHandler func(s *Server, u caller, args map[string]any) (any, error)
 var mcpToolHandlers = map[string]mcpToolHandler{
 	"list_networks": func(s *Server, u caller, _ map[string]any) (any, error) { return s.personalNetworks(u) },
 	"get_network": func(s *Server, u caller, a map[string]any) (any, error) {
-		net, err := s.zt.GetNetwork(argString(a, "network_id"))
+		net, err := s.network(argString(a, "network_id"))
 		return u.networkView(net), err
 	},
 	"create_network": mcpCreateNetwork,
@@ -326,8 +326,8 @@ var mcpTools = []map[string]any{
 	},
 	{
 		"name":        "get_network",
-		"description": "Get permitted details of a ZeroTier network by its 16-character network ID.",
-		"inputSchema": objSchema(map[string]any{"network_id": strSchema("The network's 16-character ID")}, []string{"network_id"}),
+		"description": "Get permitted details of a ZeroTier or AmneziaWG network.",
+		"inputSchema": objSchema(map[string]any{"network_id": strSchema("Network ID returned by list_networks or list_organization_networks")}, []string{"network_id"}),
 	},
 	{
 		"name":        "create_network",
@@ -349,8 +349,8 @@ var mcpTools = []map[string]any{
 	},
 	{
 		"name":        "list_members",
-		"description": "List every member of a network, enriched with live online/offline/latency status.",
-		"inputSchema": objSchema(map[string]any{"network_id": strSchema("The network's 16-character ID")}, []string{"network_id"}),
+		"description": "List network members with available ZeroTier status or AmneziaWG handshake information.",
+		"inputSchema": objSchema(map[string]any{"network_id": strSchema("Network ID returned by list_networks or list_organization_networks")}, []string{"network_id"}),
 	},
 	{
 		"name":        "get_member",

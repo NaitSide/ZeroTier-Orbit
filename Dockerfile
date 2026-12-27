@@ -22,6 +22,7 @@ RUN apk add --no-cache ca-certificates wget \
  && adduser -S orbit -G orbit
 
 COPY --from=backend /out/orbit /usr/local/bin/orbit
+COPY internal/awg/NOTICE /usr/share/licenses/orbit/amneziawg-go
 
 # Holds orbit's own users/session key/organizations/activity log --
 # not the ZeroTier controller's own data. Mount a volume here, or

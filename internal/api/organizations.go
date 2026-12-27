@@ -43,11 +43,11 @@ func (s *Server) handleListOrganizations(w http.ResponseWriter, r *http.Request)
 }
 
 func (s *Server) checkGroupNetwork(w http.ResponseWriter, id string) bool {
-	if !networkIDPattern.MatchString(id) {
+	if !s.validNetworkID(id) {
 		writeError(w, 400, "Invalid network or member ID.")
 		return false
 	}
-	if _, err := s.zt.GetNetwork(id); err != nil {
+	if _, err := s.network(id); err != nil {
 		writeError(w, 404, "network not found")
 		return false
 	}
@@ -189,7 +189,9 @@ func (s *Server) handleListOrgNetworks(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	networks, err := s.organizationNetworks(currentCaller(r), org)
-	if err != nil {
+	if err == errPartialInventory {
+		w.Header().Set("X-Orbit-Incomplete", "zerotier")
+	} else if err != nil {
 		writeError(w, 502, "could not list networks")
 		return
 	}

@@ -119,7 +119,7 @@ async function createOrganization() {
           <router-link to="/users" class="nav-link">
             <i class="pi pi-users" /><span>{{ t('Panel users') }}</span>
           </router-link>
-          <router-link to="/moons" class="nav-link">
+          <router-link v-if="auth.engines !== 'amneziawg'" to="/moons" class="nav-link">
             <i class="pi pi-moon" /> {{ t('Moons and planets') }}
           </router-link>
           <router-link to="/activity" class="nav-link">

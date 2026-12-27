@@ -1,6 +1,4 @@
-// Package api wires ztpanel's REST API: thin HTTP handlers over
-// internal/ztapi (the ZeroTier controller) and internal/authsvc
-// (ztpanel's own users/sessions).
+// Package api serves Orbit's authenticated network management API.
 package api
 
 import (
@@ -17,6 +15,7 @@ import (
 	"github.com/antonio-damaso/ztpanel/internal/apitoken"
 	"github.com/antonio-damaso/ztpanel/internal/auditsvc"
 	"github.com/antonio-damaso/ztpanel/internal/authsvc"
+	"github.com/antonio-damaso/ztpanel/internal/awg"
 	"github.com/antonio-damaso/ztpanel/internal/orgsvc"
 	"github.com/antonio-damaso/ztpanel/internal/ratelimit"
 	"github.com/antonio-damaso/ztpanel/internal/ztapi"
@@ -33,6 +32,7 @@ const (
 )
 
 type Server struct {
+	awg            *awg.Hub
 	accountMu      sync.Mutex
 	networkMu      sync.Mutex
 	setupMu        sync.Mutex
@@ -49,9 +49,9 @@ type Server struct {
 	mux            *http.ServeMux
 }
 
-func NewServer(zt *ztapi.Client, users *authsvc.UserStore, sessions *authsvc.SessionSigner, orgs *orgsvc.Store, audit *auditsvc.Log, tokens *apitoken.Store) *Server {
+func NewServer(zt *ztapi.Client, users *authsvc.UserStore, sessions *authsvc.SessionSigner, orgs *orgsvc.Store, audit *auditsvc.Log, tokens *apitoken.Store, hub *awg.Hub) *Server {
 	s := &Server{
-		zt: zt, users: users, sessions: sessions, orgs: orgs, audit: audit, tokens: tokens,
+		awg: hub, zt: zt, users: users, sessions: sessions, orgs: orgs, audit: audit, tokens: tokens,
 		gatewaySocket: os.Getenv("ORBIT_GATEWAY_SOCKET"), gatewayLimiter: ratelimit.New(5, rateLimitWindow),
 		loginLimiter: ratelimit.New(loginRateLimit, rateLimitWindow),
 		setupLimiter: ratelimit.New(setupRateLimit, rateLimitWindow),
@@ -76,13 +76,17 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/me", s.requireAuth(profile, s.handleMe))
 	s.mux.HandleFunc("POST /api/me/password", s.requireAuth(profile, s.handleChangeOwnPassword))
 
-	s.mux.HandleFunc("GET /api/moons", s.requireAuth(ownerOnly, s.handleMoons))
-	s.mux.HandleFunc("GET /api/status", s.requireAuth(ownerOnly, s.handleStatus))
+	s.mux.HandleFunc("POST /api/networks/{id}/devices", s.requireAuth(ownerSessionOnly, s.networkWrite(s.handleEnroll)))
+	s.mux.HandleFunc("DELETE /api/networks/{id}/devices/{peer}", s.requireAuth(ownerSessionOnly, s.networkWrite(s.handleRevoke)))
+	if s.zt != nil {
+		s.mux.HandleFunc("GET /api/moons", s.requireAuth(ownerOnly, s.handleMoons))
+		s.mux.HandleFunc("GET /api/status", s.requireAuth(ownerOnly, s.handleStatus))
+		s.mux.HandleFunc("GET /api/gateway", s.requireAuth(ownerSessionOnly, s.handleGateway))
+		s.mux.HandleFunc("POST /api/gateway", s.requireAuth(ownerSessionOnly, s.handleGateway))
+	}
 	s.mux.HandleFunc("GET /api/activity", s.requireAuth(ownerOnly, s.handleActivity))
 
 	s.mux.HandleFunc("GET /api/subnet-suggestion", s.requireAuth(ownerOnly, s.handleSuggest))
-	s.mux.HandleFunc("GET /api/gateway", s.requireAuth(ownerSessionOnly, s.handleGateway))
-	s.mux.HandleFunc("POST /api/gateway", s.requireAuth(ownerSessionOnly, s.handleGateway))
 	s.mux.HandleFunc("GET /api/networks", s.requireAuth(personalList, s.handleListNetworks))
 	s.mux.HandleFunc("POST /api/networks", s.requireAuth(networkChange, s.networkWrite(s.handleCreateNetwork)))
 	s.mux.HandleFunc("GET /api/networks/{id}", s.requireAuth(networkRead, s.handleGetNetwork))
@@ -198,7 +202,7 @@ func (s *Server) authenticate(r *http.Request) (caller, error) {
 }
 
 func (s *Server) canReadNetwork(u caller, id string) bool {
-	if !networkIDPattern.MatchString(id) {
+	if !s.validNetworkID(id) {
 		return false
 	}
 	if u.owner {
@@ -225,7 +229,7 @@ func (s *Server) allowed(r *http.Request, u caller, p permission) bool {
 		return true
 	case networkRead:
 		addr := r.PathValue("addr")
-		return (addr == "" || memberIDPattern.MatchString(addr)) && s.canReadNetwork(u, r.PathValue("id"))
+		return (addr == "" || (networkIDPattern.MatchString(r.PathValue("id")) && memberIDPattern.MatchString(addr))) && s.canReadNetwork(u, r.PathValue("id"))
 	case networkChange:
 		return u.owner && !u.readOnly
 	default:

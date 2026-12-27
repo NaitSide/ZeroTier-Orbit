@@ -1,9 +1,12 @@
 package api
 
 import (
+	"errors"
 	"net/http"
 	"sort"
 )
+
+var errPartialInventory = errors.New("ZeroTier inventory is unavailable")
 
 func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	status, err := s.zt.Status()
@@ -14,19 +17,13 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, status)
 }
 
-// handleListNetworks returns every network's full detail, not just
-// IDs -- the UI's network list needs name/member-count/private at a
-// glance, and the controller has no bulk "list with detail" endpoint,
-// so ztpanel fetches each one. Controllers in this project's use case
-// manage a handful of networks, not thousands, so this is cheap.
-//
-// Only "personal" networks are returned here -- ones not assigned to
-// any organization. A network inside an organization is reached via
-// GET /api/organizations/{orgId}/networks instead, so it's never
-// listed twice.
+// The owner sees ungrouped networks here. Shared networks are
+// listed separately through the membership-checked group endpoint.
 func (s *Server) handleListNetworks(w http.ResponseWriter, r *http.Request) {
 	networks, err := s.personalNetworks(currentCaller(r))
-	if err != nil {
+	if err == errPartialInventory {
+		w.Header().Set("X-Orbit-Incomplete", "zerotier")
+	} else if err != nil {
 		writeError(w, http.StatusBadGateway, "could not list networks: "+err.Error())
 		return
 	}
@@ -49,11 +46,21 @@ func (s *Server) personalNetworks(u caller) ([]map[string]any, error) {
 }
 
 func (s *Server) listNetworks(u caller, include func(string) bool) ([]map[string]any, error) {
-	ids, err := s.zt.ListNetworkIDs()
-	if err != nil {
+	ids, err := s.ztIDs()
+	if err != nil && s.awg == nil {
 		return nil, err
 	}
 	networks := make([]map[string]any, 0, len(ids))
+	if s.awg != nil {
+		for _, n := range s.awg.Networks() {
+			if include(n.ID) {
+				networks = append(networks, awgSummary(n))
+			}
+		}
+	}
+	if err != nil {
+		return networks, errPartialInventory
+	}
 	for _, id := range ids {
 		if !include(id) {
 			continue
@@ -65,12 +72,14 @@ func (s *Server) listNetworks(u caller, include func(string) bool) ([]map[string
 		if members, err := s.zt.ListMemberIDs(id); err == nil {
 			net["memberCount"] = len(members)
 		}
+		net["engine"] = "zerotier"
 		networks = append(networks, u.networkView(net))
 	}
 	return networks, nil
 }
 
 type createNetworkRequest struct {
+	Engine string `json:"engine"`
 	Name   string `json:"name"`
 	Subnet string `json:"subnet"`
 }
@@ -81,7 +90,11 @@ func (s *Server) handleCreateNetwork(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
-	net, err := s.createNetwork(req.Name, req.Subnet)
+	if req.Engine == "amneziawg" && !s.ownerSession(r) {
+		writeError(w, 403, "access denied")
+		return
+	}
+	net, err := s.createWithEngine(req.Name, req.Subnet, req.Engine)
 	if err != nil {
 		networkError(w, err)
 		return
@@ -92,7 +105,7 @@ func (s *Server) handleCreateNetwork(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleGetNetwork(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	net, err := s.zt.GetNetwork(id)
+	net, err := s.network(id)
 	if err != nil {
 		writeError(w, http.StatusNotFound, "network not found")
 		return
@@ -100,16 +113,25 @@ func (s *Server) handleGetNetwork(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, currentCaller(r).networkView(net))
 }
 
-// handleUpdateNetwork accepts a partial network object and forwards
-// it to the controller as-is. The controller itself validates and
-// merges fields (name, private, routes, ipAssignmentPools,
-// v4AssignMode, v6AssignMode, dns, authTokens, multicastLimit, ...),
-// so ztpanel does not need to special-case each one.
+// AWG permits renaming only. ZeroTier receives its own partial update.
 func (s *Server) handleUpdateNetwork(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	var fields map[string]any
 	if err := decodeJSON(r, &fields); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if isAWG(id) {
+		if len(fields) != 1 || fields["name"] == nil {
+			writeError(w, 400, "invalid request body")
+			return
+		}
+		if err := s.awg.Rename(id, toString(fields["name"])); err != nil {
+			networkError(w, err)
+			return
+		}
+		s.audit.Record(userFromContext(r), "updated network", id, "name")
+		s.handleGetNetwork(w, r)
 		return
 	}
 	if err := s.checkNetworkUpdate(id, fields); err != nil {
@@ -128,7 +150,7 @@ func (s *Server) handleUpdateNetwork(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleDeleteNetwork(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	name := id
-	if net, err := s.zt.GetNetwork(id); err == nil {
+	if net, err := s.network(id); err == nil {
 		name = toString(net["name"]) + " (" + id + ")"
 	}
 	if err := s.deleteNetwork(id); err != nil {
@@ -142,7 +164,11 @@ func (s *Server) handleDeleteNetwork(w http.ResponseWriter, r *http.Request) {
 // All callers hold networkMu. A future network using this ID must not
 // inherit an old organization's access.
 func (s *Server) deleteNetwork(id string) error {
-	if err := s.zt.DeleteNetwork(id); err != nil {
+	if isAWG(id) {
+		if err := s.awg.Delete(id); err != nil {
+			return err
+		}
+	} else if err := s.zt.DeleteNetwork(id); err != nil {
 		return err
 	}
 	return s.orgs.UnassignNetwork(id)

@@ -5,6 +5,10 @@ orbit_container_exists() {
   run_sudo_quiet docker container inspect "${NAIT_ORBIT_CONTAINER_NAME}" >/dev/null 2>&1
 }
 
+orbit_engines() {
+  orbit_inspect '{{range .Config.Env}}{{println .}}{{end}}' | sed -n 's/^ORBIT_ENGINES=//p'
+}
+
 docker_compose_available() {
   command -v docker >/dev/null 2>&1 || return 1
   run_sudo_quiet docker compose version >/dev/null 2>&1
@@ -175,9 +179,41 @@ wait_for_orbit() {
   return 1
 }
 
+# Only an explicit CLI request can enable the public UDP listener.
+validate_awg_endpoint() {
+  python3 - "$1" <<'PY'
+import ipaddress, sys
+try:
+    host, port = sys.argv[1].split(':')
+    address = ipaddress.IPv4Address(host)
+    if str(address) != host or address.is_unspecified or address.is_multicast:
+        sys.exit(1)
+    if str(int(port)) != port or not 1024 <= int(port) <= 65535:
+        sys.exit(1)
+except ValueError:
+    sys.exit(1)
+PY
+}
+
+install_awg_interactive() {
+  local requested_mode="$1" requested_endpoint="$2"
+  preflight_common
+  validate_awg_endpoint "$requested_endpoint" || die "Укажите IPv4 сервера и UDP-порт 1024–65535."
+  if [[ "$requested_mode" == both ]] && ! is_controller_host && ! orbit_container_exists; then
+    install_controller_interactive with-orbit "$requested_mode" "$requested_endpoint"
+  else
+    install_orbit "$requested_mode" "$requested_endpoint"
+  fi
+}
+
 prepare_orbit_build() {
   local build_dir="${1:?build dir}"
-  local panel_user="${2:?UID:GID владельца токена обязательны}"
+  local panel_user="${2:?UID:GID панели обязательны}" mode="${3:-zerotier}" endpoint="${4:-}"
+  case "$mode" in
+    zerotier) ;;
+    both|amneziawg) validate_awg_endpoint "$endpoint" || return 1 ;;
+    *) return 1 ;;
+  esac
   cat > "${build_dir}/docker-compose.yml" <<EOF
 services:
   orbit:
@@ -191,12 +227,25 @@ services:
     security_opt: ["no-new-privileges:true"]
     environment:
       ORBIT_LISTEN: "127.0.0.1:3000"
+      ORBIT_DATA_DIR: /data
+      ORBIT_ENGINES: ${mode}
+EOF
+  if [[ "$mode" != zerotier ]]; then
+    printf '      ORBIT_AWG_ENDPOINT: "%s"\n' "$endpoint" >> "${build_dir}/docker-compose.yml"
+  fi
+  if [[ "$mode" != amneziawg ]]; then
+    cat >> "${build_dir}/docker-compose.yml" <<EOF
       ORBIT_ZT_URL: "${ZT_LOCAL_API}"
       ORBIT_ZT_AUTHTOKEN: /authtoken.secret
-      ORBIT_DATA_DIR: /data
       ORBIT_GATEWAY_SOCKET: /run/orbit-gateway/control.sock
+EOF
+  fi
+  cat >> "${build_dir}/docker-compose.yml" <<EOF
     volumes:
       - ./data:/data
+EOF
+  if [[ "$mode" != amneziawg ]]; then
+    cat >> "${build_dir}/docker-compose.yml" <<EOF
       - /run/orbit-gateway:/run/orbit-gateway:ro
       - ./moon-public:/orbit-moons:ro
       - type: bind
@@ -205,6 +254,9 @@ services:
         read_only: true
         bind:
           create_host_path: false
+EOF
+  fi
+  cat >> "${build_dir}/docker-compose.yml" <<EOF
     labels:
       com.naitlab.component: orbit
       com.naitlab.version: "${NAIT_ORBIT_VERSION}"
@@ -255,7 +307,7 @@ update_orbit() (
   set -euo pipefail
   local dir="${NAIT_ORBIT_CONTAINER_DIR}" target="${NAIT_ORBIT_VERSION}"
   local compose="${dir}/docker-compose.yml" current image_id old_image backup backup_image
-  local phase=prepare service
+  local phase=prepare service mode="${2:-zerotier}"
 
   # Compose identifies an existing container by its service key. Keep it on upgrade.
   service="$(orbit_inspect '{{index .Config.Labels "com.docker.compose.service"}}')"
@@ -320,27 +372,29 @@ update_orbit() (
   run_sudo docker image tag "${image_id}" "${backup_image}"
   run_sudo cp -a "${compose}" "${backup}/docker-compose.yml"
   log_info "Резервная копия: ${backup}. Образ для отката: ${backup_image}."
-  sync_orbit_moon
+  if [[ "$mode" != amneziawg ]]; then sync_orbit_moon; fi
   phase=stopped
   run_sudo docker stop "${NAIT_ORBIT_CONTAINER_NAME}"
   run_sudo cp -a "${dir}/data" "${backup}/data"
   phase=replacing
-  install_gateway_control "$1"
-  if ! run_sudo_quiet grep -Fqx '      - /run/orbit-gateway:/run/orbit-gateway:ro' "$compose"; then
-    run_sudo sed -i '/^      - \.\/data:\/data$/a\      - /run/orbit-gateway:/run/orbit-gateway:ro' "$compose"
+  if [[ "$mode" != amneziawg ]]; then
+    install_gateway_control "$1"
+    if ! run_sudo_quiet grep -Fqx '      - /run/orbit-gateway:/run/orbit-gateway:ro' "$compose"; then
+      run_sudo sed -i '/^      - \.\/data:\/data$/a\      - /run/orbit-gateway:/run/orbit-gateway:ro' "$compose"
+    fi
+    if ! run_sudo_quiet grep -q '^      ORBIT_GATEWAY_SOCKET:' "$compose"; then
+      run_sudo sed -i '/^    environment:$/a\      ORBIT_GATEWAY_SOCKET: /run/orbit-gateway/control.sock' "$compose"
+    fi
+    run_sudo_quiet grep -Fqx '      ORBIT_GATEWAY_SOCKET: /run/orbit-gateway/control.sock' "$compose" || die "Проверьте путь к сокету шлюза."
+    run_sudo_quiet grep -Fqx '      - /run/orbit-gateway:/run/orbit-gateway:ro' "$compose" || die "Проверьте подключение сокета шлюза."
+    if ! run_sudo_quiet grep -Fqx '      - ./moon-public:/orbit-moons:ro' "$compose"; then
+      run_sudo sed -i '/^      - \.\/data:\/data$/a\      - ./moon-public:/orbit-moons:ro' "$compose"
+      run_sudo_quiet grep -Fqx '      - ./moon-public:/orbit-moons:ro' "$compose" || die "Не удалось подключить каталог Moon."
+    fi
   fi
-  if ! run_sudo_quiet grep -q '^      ORBIT_GATEWAY_SOCKET:' "$compose"; then
-    run_sudo sed -i '/^    environment:$/a\      ORBIT_GATEWAY_SOCKET: /run/orbit-gateway/control.sock' "$compose"
-  fi
-  run_sudo_quiet grep -Fqx '      ORBIT_GATEWAY_SOCKET: /run/orbit-gateway/control.sock' "$compose" || die "Проверьте путь к сокету шлюза."
-  run_sudo_quiet grep -Fqx '      - /run/orbit-gateway:/run/orbit-gateway:ro' "$compose" || die "Проверьте подключение сокета шлюза."
   run_sudo sed -i -e 's/^      ZTPANEL_/      ORBIT_/' \
     -e "s|^    image: .*|    image: ${NAIT_ORBIT_IMAGE}|" \
     -e "s|^      com.naitlab.version: .*|      com.naitlab.version: \"${target}\"|" "${compose}"
-  if ! run_sudo_quiet grep -Fqx '      - ./moon-public:/orbit-moons:ro' "$compose"; then
-    run_sudo sed -i '/^      - \.\/data:\/data$/a\      - ./moon-public:/orbit-moons:ro' "$compose"
-    run_sudo_quiet grep -Fqx '      - ./moon-public:/orbit-moons:ro' "$compose" || die "Не удалось подключить каталог Moon."
-  fi
   run_sudo docker compose -f "${compose}" up -d --pull never "${service}"
   wait_for_orbit && [[ "$(orbit_inspect '{{index .Config.Labels "com.naitlab.version"}}')" == "${target}" ]] \
     || die "Обновлённая панель не прошла проверку."
@@ -350,22 +404,36 @@ update_orbit() (
 
 install_orbit() (
   set -euo pipefail
-  local build_dir listeners docker_plan panel_user
+  local build_dir listeners docker_plan panel_user engine_plan
   local dir="${NAIT_ORBIT_CONTAINER_DIR}"
   local compose="${dir}/docker-compose.yml"
   [[ -f "${REPO_ROOT}/../Dockerfile" && -f "${REPO_ROOT}/../go.mod" ]] || die "Скачайте репозиторий Orbit целиком."
-  require_controller_host
-  panel_user="$(run_sudo_quiet stat -Lc '%u:%g' /var/lib/zerotier-one/authtoken.secret)"
-  [[ "${panel_user}" =~ ^[0-9]+:[0-9]+$ ]] || die "Не удалось определить UID:GID владельца токена ZeroTier."
-  run_sudo_quiet test -s /var/lib/zerotier-one/authtoken.secret || die "Отсутствует токен Controller."
-  zt_api_get /controller/network | jq -e 'type == "array" or (type == "object" and (has("error") | not))' >/dev/null \
-    || die "Не удалось получить список сетей Controller."
+  local requested_mode="${1:-}" mode="${1:-zerotier}" endpoint="${2:-}" installed
+  if orbit_container_exists; then
+    installed="$(orbit_engines)"
+    mode="${installed:-zerotier}"
+    case "$mode" in zerotier|amneziawg|both) ;; *) die "Неизвестный режим Orbit." ;; esac
+    if [[ -n "${requested_mode:-}" ]]; then
+      [[ "$mode" == "$requested_mode" ]] || die "Нельзя менять набор движков при обновлении. Используйте отдельный чистый стенд."
+      [[ "$(orbit_inspect '{{range .Config.Env}}{{println .}}{{end}}' | sed -n 's/^ORBIT_AWG_ENDPOINT=//p')" == "$endpoint" ]] || die "Адрес AmneziaWG отличается от установленного."
+    fi
+  fi
+  if [[ "$mode" == amneziawg ]]; then
+    panel_user="65534:65534"
+  else
+    require_controller_host
+    panel_user="$(run_sudo_quiet stat -Lc '%u:%g' /var/lib/zerotier-one/authtoken.secret)"
+    [[ "${panel_user}" =~ ^[0-9]+:[0-9]+$ ]] || die "Не удалось определить UID:GID владельца токена ZeroTier."
+    run_sudo_quiet test -s /var/lib/zerotier-one/authtoken.secret || die "Отсутствует токен Controller."
+    zt_api_get /controller/network | jq -e 'type == "array" or (type == "object" and (has("error") | not))' >/dev/null \
+      || die "Не удалось получить список сетей Controller."
+  fi
   [[ "$(dpkg --print-architecture)" == amd64 ]] || die "Orbit v${NAIT_ORBIT_VERSION} требует amd64."
   if command -v docker >/dev/null && run_sudo_quiet docker container inspect ztpanel_box >/dev/null 2>&1; then
     die "Обнаружена прежняя панель контроллера. Для теста используйте чистый VPS."
   fi
   if orbit_container_exists; then
-    update_orbit "${panel_user}"
+    update_orbit "${panel_user}" "$mode"
     return 0
   fi
   run_sudo_quiet test ! -e "${dir}" || die "Каталог ${dir} уже существует. Проверьте его перед установкой."
@@ -375,10 +443,16 @@ install_orbit() (
   if ! command -v docker >/dev/null 2>&1; then
     docker_plan="установка Docker Engine из официального APT-репозитория Docker"
   fi
+  engine_plan="ZeroTier One и Controller работают на хосте."
+  if [[ "$mode" != zerotier ]]; then
+    [[ -z "$(ss -H -lun "sport = :${endpoint##*:}")" ]] || die "Этот UDP-порт занят."
+    [[ "$mode" != amneziawg ]] || engine_plan="Без ZeroTier."
+    engine_plan+=" AmneziaWG, UDP ${endpoint##*:} на всех интерфейсах, адрес в профилях ${endpoint}. Установщик не открывает UDP-порт в firewall."
+  fi
   cat <<EOF
 
 План установки Orbit ${NAIT_ORBIT_VERSION}:
-- ZeroTier One и Controller работают на хосте.
+- ${engine_plan}
 - Docker: ${docker_plan}. Требуется Compose v2.
 - Контейнер: ${NAIT_ORBIT_CONTAINER_NAME}, каталог: ${dir}
 - Доступ через SSH-туннель к http://127.0.0.1:3000
@@ -386,14 +460,14 @@ EOF
   confirm "Развернуть Orbit по этому плану?" "N" || die "Установка Orbit отменена."
   build_dir="$(mktemp -d)"
   trap 'rm -f -- "${build_dir}/docker-compose.yml"; rmdir "${build_dir}"' EXIT
-  prepare_orbit_build "${build_dir}" "${panel_user}"
+  prepare_orbit_build "${build_dir}" "${panel_user}" "$mode" "$endpoint"
   ensure_docker_for_orbit
   log_info "Собираю Orbit из исходников. При первом запуске Docker загрузит Node, Go и зависимости."
   run_sudo docker build -t "${NAIT_ORBIT_IMAGE}" "$(cd "${REPO_ROOT}/.." && pwd)"
-  install_gateway_control "$panel_user"
+  if [[ "$mode" != amneziawg ]]; then install_gateway_control "$panel_user"; fi
   run_sudo install -d -m 0700 "${dir}"
   run_sudo install -d -m 0700 -o "${panel_user%:*}" -g "${panel_user#*:}" "${dir}/data"
-  sync_orbit_moon
+  if [[ "$mode" != amneziawg ]]; then sync_orbit_moon; fi
   run_sudo install -m 0600 "${build_dir}/docker-compose.yml" "${compose}"
   run_sudo docker compose -f "${compose}" up -d || die "Ошибка запуска. Проверьте конфигурацию ${compose}."
   if ! wait_for_orbit; then
@@ -401,5 +475,5 @@ EOF
     die "Проверка Orbit на 127.0.0.1:3000 не прошла. Проверьте docker logs ${NAIT_ORBIT_CONTAINER_NAME}."
   fi
   log_info "Orbit запущена. Откройте http://127.0.0.1:3000 через SSH-туннель."
-  echo "При первом входе создайте администратора и проверьте связь с Controller."
+  echo "При первом входе создайте администратора."
 )

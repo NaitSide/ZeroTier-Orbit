@@ -19,6 +19,7 @@ import { useAuthStore } from '../stores/auth'
 import Skeleton from 'primevue/skeleton'
 
 interface NetworkSummary {
+  engine?: string
   id: string
   nwid: string
   name: string
@@ -46,14 +47,17 @@ async function loadNetworks() {
   loading.value = true
   incomplete.value = false
   try {
-    const [{ data: personal }] = await Promise.all([
+    const [personalResponse] = await Promise.all([
       auth.owner ? api.get<NetworkSummary[]>('/networks') : { data: [] as NetworkSummary[] },
       orgs.load(true),
     ])
+    const personal = personalResponse.data
+    if ('headers' in personalResponse && personalResponse.headers['x-orbit-incomplete']) incomplete.value = true
     // Fetch through the membership-checked endpoints. A network can move while requests run.
     const byId = new Map(personal.map(network => [network.nwid, network]))
     const results = await Promise.allSettled(orgs.organizations.map(async org => {
-      const { data } = await api.get<NetworkSummary[]>(`/organizations/${encodeURIComponent(org.id)}/networks`)
+      const { data, headers } = await api.get<NetworkSummary[]>(`/organizations/${encodeURIComponent(org.id)}/networks`)
+      if (headers['x-orbit-incomplete']) incomplete.value = true
       return data.map(network => ({ ...network, organization: org.name, groupId: org.id }))
     }))
     for (const result of results) {
@@ -169,6 +173,9 @@ function openNetwork(network: { nwid: string }) {
         </Column>
         <Column v-if="showGroup" field="organization" :header="t('Group')">
           <template #body="{ data }">{{ data.organization ?? '—' }}</template>
+        </Column>
+        <Column v-if="auth.engines === 'both'" :header="t('Engine')">
+          <template #body="{ data }">{{ data.engine === 'amneziawg' ? 'AmneziaWG' : 'ZeroTier' }}</template>
         </Column>
         <Column field="nwid" :header="t('Network ID')">
           <template #body="{ data }">

@@ -46,7 +46,7 @@ async function handleSubmit() {
         <img src="/favicon.svg" width="32" height="32" alt="" />
         <span>Orbit</span>
       </div>
-      <p class="auth-subtitle">{{ t('Sign in to manage your ZeroTier network controller') }}</p>
+      <p class="auth-subtitle">{{ t('Sign in to manage your networks') }}</p>
 
       <Message v-if="error" severity="error" :closable="false" class="auth-error">{{ t(error) }}</Message>
 

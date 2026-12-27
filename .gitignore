@@ -6,3 +6,9 @@ web/dist/*
 
 *.md
 !README.md
+
+# Orbit AmneziaWG private keys
+amneziawg.json
+.awg-*
+orbit.conf
+orbit-*.conf

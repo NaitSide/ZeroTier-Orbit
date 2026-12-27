@@ -5,6 +5,8 @@ import { language } from '../i18n'
 import type { Peer } from './peerStatus'
 
 export interface Member {
+  monitor?: boolean
+  handshake?: number
   address: string
   name: string
   authorized: boolean

@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-const orbitVersion = "0.1.21"
+const orbitVersion = "0.1.26"
 
 var networkIDPattern = regexp.MustCompile("^[0-9a-f]{16}$")
 var memberIDPattern = regexp.MustCompile("^[0-9a-f]{10}$")
@@ -78,7 +78,15 @@ func (s *Server) networkWrite(next http.HandlerFunc) http.HandlerFunc {
 		s.networkMu.Lock()
 		defer s.networkMu.Unlock()
 		if id := r.PathValue("id"); id != "" {
-			if err := s.mayWrite(id, r.PathValue("addr"), s.ownerSession(r)); err != nil {
+			if isAWG(id) {
+				if s.awg == nil || !s.ownerSession(r) || r.PathValue("addr") != "" {
+					writeError(w, 403, "access denied")
+					return
+				}
+			} else if s.zt == nil {
+				writeError(w, 404, "network not found")
+				return
+			} else if err := s.mayWrite(id, r.PathValue("addr"), s.ownerSession(r)); err != nil {
 				writeError(w, http.StatusConflict, err.Error())
 				return
 			}

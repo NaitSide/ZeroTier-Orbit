@@ -205,7 +205,7 @@ func newTestEnv(t *testing.T) *testEnv {
 		t.Fatalf("apitoken.NewStore: %v", err)
 	}
 
-	s := NewServer(zt, users, sessions, orgs, audit, tokens)
+	s := NewServer(zt, users, sessions, orgs, audit, tokens, nil)
 	httpServer := httptest.NewServer(s)
 	t.Cleanup(httpServer.Close)
 

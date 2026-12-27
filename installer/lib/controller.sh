@@ -70,7 +70,7 @@ install_controller_interactive() {
     mode=with-orbit
   fi
   if [[ "${mode}" == with-orbit ]]; then
-    install_orbit
+    install_orbit "${2:-}" "${3:-}"
     echo "Создайте сеть в Orbit в разделе «Мои сети»."
   else
     echo "ZeroTier Controller установлен. Для установки Orbit выберите пункт 1."

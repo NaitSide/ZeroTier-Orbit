@@ -20,6 +20,10 @@ func (s *Server) handleSetupStatus(w http.ResponseWriter, r *http.Request) {
 	}
 
 	resp := map[string]any{"needsSetup": true}
+	if s.zt == nil {
+		writeJSON(w, http.StatusOK, resp)
+		return
+	}
 	status, statusErr := s.zt.Status()
 	if statusErr != nil {
 		resp["controllerReachable"] = false
@@ -74,5 +78,5 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.issueSessionCookie(w, r, user)
-	writeJSON(w, http.StatusCreated, map[string]any{"username": req.Username, "role": "owner", "version": orbitVersion})
+	writeJSON(w, http.StatusCreated, map[string]any{"username": req.Username, "role": "owner", "version": orbitVersion, "engines": s.engines()})
 }

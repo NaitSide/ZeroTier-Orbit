@@ -2,7 +2,10 @@ import { defineStore } from 'pinia'
 import { useOrgsStore } from './orgs'
 import { api, errorMessage } from '../api/client'
 
+type Engines = 'zerotier' | 'amneziawg' | 'both'
+
 interface MeResponse {
+  engines: Engines
   mustChangePassword?: boolean
   version: string
   role: string
@@ -17,6 +20,7 @@ export const useAuthStore = defineStore('auth', {
   state: () => ({
     owner: false,
     version: '',
+    engines: 'zerotier' as Engines,
     username: null as string | null,
     mustChangePassword: false,
     // Whether we've checked for an existing session yet. Avoids a
@@ -34,6 +38,7 @@ export const useAuthStore = defineStore('auth', {
         this.username = data.username
         this.owner = data.role === 'owner'
         this.version = data.version
+        this.engines = data.engines ?? 'zerotier'
         this.mustChangePassword = data.mustChangePassword
         return { ok: true as const }
       } catch (err) {
@@ -57,6 +62,7 @@ export const useAuthStore = defineStore('auth', {
       this.owner = false
       this.mustChangePassword = false
       this.version = ''
+      this.engines = 'zerotier'
     },
     async checkSession() {
       try {
@@ -65,6 +71,7 @@ export const useAuthStore = defineStore('auth', {
         this.username = data.username
         this.owner = data.role === 'owner'
         this.version = data.version
+        this.engines = data.engines ?? 'zerotier'
         this.mustChangePassword = !!data.mustChangePassword
       } catch {
         this.clearSession()

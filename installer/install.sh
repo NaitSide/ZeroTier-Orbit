@@ -37,6 +37,8 @@ Orbit
   ./install.sh join-network
   ./install.sh authorize-node --network-id <NETWORK_ID> --node-id <NODE_ID> [--ip <IP>]
   ./install.sh orbit-install
+  ./install.sh orbit-install amneziawg IPv4:PORT
+  ./install.sh orbit-install both IPv4:PORT
   ./install.sh moon
   ./install.sh status
   ./install.sh help
@@ -47,7 +49,9 @@ Orbit
   create-network   Создать сеть через локальный Controller.
   join-network     Подключить текущий узел к сети по Network ID.
   authorize-node   Одобрить узел на локальном Controller.
-  orbit-install  Установить Orbit на локальном Controller.
+  orbit-install    Установить Orbit на локальном Controller или обновить панель.
+  amneziawg        Только Orbit и AmneziaWG. Укажите адрес сервера и UDP-порт.
+  both             ZeroTier и AmneziaWG. Укажите адрес сервера и UDP-порт.
   moon             Создать Moon на Controller или подключить её на узле.
 EOF
 }
@@ -90,6 +94,10 @@ interactive_menu() {
       fi
     fi
 
+    if ! is_zerotier_installed && orbit_container_exists && [[ "$(orbit_engines)" == amneziawg ]]; then
+      client_action="$(menu_text 'Как подключить устройство' 'How to connect a device')"
+    fi
+
     cat <<EOF
 
 ----------------------------------------
@@ -106,14 +114,17 @@ EOF
     choice="$(read_user_input "$(menu_text 'Выберите пункт' 'Choose an option') [0-4]: ")"
     case "${choice}" in
       1)
-        if [[ "${controller_found}" == yes ]]; then
+        if [[ "${controller_found}" == yes ]] || orbit_container_exists; then
           install_orbit_interactive
         else
           install_controller_interactive with-orbit
         fi
         ;;
       2)
-        if [[ "${controller_found}" == yes ]]; then
+        if orbit_container_exists && [[ "$(orbit_engines)" == amneziawg ]]; then
+          menu_text 'В Orbit откройте сеть, добавьте устройство и импортируйте скачанный профиль в AmneziaWG.' 'Open a network in Orbit, add a device and import its profile into AmneziaWG.'
+          echo
+        elif [[ "${controller_found}" == yes ]]; then
           show_connection_steps
         else
           join_network_interactive install-if-missing
@@ -176,8 +187,13 @@ dispatch() {
       ;;
     orbit-install|ztpanel-install)
       shift
-      [[ "$#" -eq 0 ]] || die "Команда orbit-install не принимает аргументы."
-      install_orbit_interactive
+      if [[ "$#" -eq 0 ]]; then
+        install_orbit_interactive
+      elif [[ "$#" -eq 2 && ( "$1" == both || "$1" == amneziawg ) ]]; then
+        install_awg_interactive "$1" "$2"
+      else
+        die "Используйте orbit-install [amneziawg|both IPv4:PORT]"
+      fi
       ;;
     moon)
       shift

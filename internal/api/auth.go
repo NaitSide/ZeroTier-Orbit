@@ -27,7 +27,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 
 	s.issueSessionCookie(w, r, user)
 	writeJSON(w, http.StatusOK, map[string]any{
-		"username": user.Name, "role": panelRole(user.Owner && !user.MustChangePassword), "version": orbitVersion,
+		"username": user.Name, "role": panelRole(user.Owner && !user.MustChangePassword), "version": orbitVersion, "engines": s.engines(),
 		"mustChangePassword": user.MustChangePassword,
 	})
 }
@@ -81,7 +81,7 @@ func panelRole(owner bool) string {
 
 func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 	u := currentCaller(r)
-	body := map[string]any{"username": u.username, "role": panelRole(u.owner), "version": orbitVersion}
+	body := map[string]any{"username": u.username, "role": panelRole(u.owner), "version": orbitVersion, "engines": s.engines()}
 	if u.mustChange {
 		body["mustChangePassword"] = true
 	}

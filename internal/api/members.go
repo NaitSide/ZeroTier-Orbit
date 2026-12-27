@@ -13,6 +13,10 @@ import (
 
 func (s *Server) handleListMembers(w http.ResponseWriter, r *http.Request) {
 	members, err := s.loadMembers(r.Context(), r.PathValue("id"))
+	if err == errNetworkMissing {
+		writeError(w, 404, "network not found")
+		return
+	}
 	if err != nil {
 		writeError(w, http.StatusBadGateway, "could not list members")
 		return
@@ -27,6 +31,9 @@ func (s *Server) networkMembers(networkID string) ([]map[string]any, error) {
 }
 
 func (s *Server) loadMembers(parent context.Context, networkID string) ([]map[string]any, error) {
+	if isAWG(networkID) {
+		return s.awgMembers(networkID)
+	}
 	ctx, cancel := context.WithCancelCause(parent)
 	defer cancel(nil)
 	ids, err := s.zt.ListMemberIDsContext(ctx, networkID)

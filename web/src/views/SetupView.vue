@@ -48,6 +48,7 @@ async function handleSubmit() {
     auth.username = data.username
     auth.owner = data.role === 'owner'
     auth.version = data.version
+    auth.engines = data.engines ?? 'zerotier'
     auth.mustChangePassword = false
     auth.checked = true
     setup.markDone()
@@ -72,6 +73,9 @@ async function handleSubmit() {
       <div v-if="checkingController" class="zp-row" style="justify-content: center; margin-bottom: 16px">
         <ProgressSpinner style="width: 24px; height: 24px" stroke-width="6" />
       </div>
+      <Message v-else-if="setup.controllerReachable === null && setup.needed" severity="info" :closable="false" class="auth-controller-status">
+        AmneziaWG
+      </Message>
       <Message v-else-if="setup.controllerReachable" severity="success" :closable="false" class="auth-controller-status">
         {{ t('Connected to the ZeroTier controller') }}{{ setup.controllerVersion ? ` (v${setup.controllerVersion})` : '' }}.
       </Message>

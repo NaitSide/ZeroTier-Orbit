@@ -41,6 +41,7 @@ router.beforeEach(async (to) => {
   if (auth.isAuthenticated && auth.mustChangePassword && (to.name !== 'account' || to.query.forced !== '1')) {
     return { name: 'account', query: { forced: '1' } }
   }
+  if (to.name === 'moons' && auth.engines === 'amneziawg') return { name: 'networks' }
   if (to.meta.ownerOnly && !auth.owner) return { name: 'networks' }
   if (auth.isAuthenticated && to.name === 'login') {
     return { name: 'networks' }

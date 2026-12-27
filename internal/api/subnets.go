@@ -5,6 +5,8 @@ import (
 	"errors"
 	"net/http"
 	"net/netip"
+
+	"github.com/antonio-damaso/ztpanel/internal/awg"
 )
 
 var (
@@ -78,11 +80,18 @@ func claimed(fields map[string]any) ([]span, error) {
 }
 
 func (s *Server) occupied(except string) ([]span, error) {
-	ids, err := s.zt.ListNetworkIDs()
+	ids, err := s.ztIDs()
 	if err != nil {
 		return nil, errInventory
 	}
 	var used []span
+	if s.awg != nil {
+		ep := ipNumber(s.awg.Address())
+		used = append(used, span{ep, ep})
+		for _, n := range s.awg.Networks() {
+			used = append(used, prefixSpan(n.Prefix))
+		}
+	}
 	for _, id := range ids {
 		if id == except {
 			continue
@@ -110,6 +119,9 @@ func (a span) overlaps(used []span) bool {
 }
 
 func (s *Server) checkNetworkUpdate(id string, fields map[string]any) error {
+	if _, ok := fields["engine"]; ok {
+		return errEngine
+	}
 	requested, err := claimed(fields)
 	if err != nil || len(requested) == 0 {
 		return err
@@ -147,6 +159,18 @@ func (s *Server) handleSuggest(w http.ResponseWriter, r *http.Request) {
 
 // The caller holds networkMu from the inventory read through controller commit.
 func (s *Server) createNetwork(name, cidr string) (map[string]any, error) {
+	return s.createWithEngine(name, cidr, "zerotier")
+}
+
+var errEngine = errors.New("Network engine is not enabled.")
+
+func (s *Server) createWithEngine(name, cidr, engine string) (map[string]any, error) {
+	if engine == "" {
+		engine = "zerotier"
+	}
+	if !(engine == "zerotier" && s.zt != nil || engine == "amneziawg" && s.awg != nil) {
+		return nil, errEngine
+	}
 	used, err := s.occupied("")
 	if err != nil {
 		return nil, err
@@ -162,6 +186,13 @@ func (s *Server) createNetwork(name, cidr string) (map[string]any, error) {
 	if pool.overlaps(used) {
 		return nil, errOverlap
 	}
+	if engine == "amneziawg" {
+		n, err := s.awg.Create(name, p)
+		if err != nil {
+			return nil, err
+		}
+		return awgSummary(n), nil
+	}
 	return s.zt.CreateConfiguredNetwork(map[string]any{
 		"name": name, "private": true, "enableBroadcast": true,
 		"routes":            []map[string]any{{"target": cidr, "via": nil}},
@@ -173,9 +204,11 @@ func (s *Server) createNetwork(name, cidr string) (map[string]any, error) {
 func networkError(w http.ResponseWriter, err error) {
 	status := http.StatusBadGateway
 	switch err {
-	case errOverlap:
+	case awg.ErrMissing:
+		status = 404
+	case errOverlap, awg.ErrConflict:
 		status = http.StatusConflict
-	case errSubnet:
+	case errSubnet, awg.ErrInvalid, errEngine:
 		status = http.StatusBadRequest
 	}
 	writeError(w, status, err.Error())

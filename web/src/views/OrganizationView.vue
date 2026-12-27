@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { organizationCounts, t } from '../i18n'
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useToast } from 'primevue/usetoast'
 import { useConfirm } from 'primevue/useconfirm'
@@ -27,6 +27,7 @@ import InputText from 'primevue/inputtext'
 import Skeleton from 'primevue/skeleton'
 
 interface NetworkSummary {
+  engine?: string
   nwid: string
   name: string
   private: boolean
@@ -47,6 +48,7 @@ const orgs = useOrgsStore()
 const org = ref<Organization | null>(null)
 const networks = ref<NetworkSummary[]>([])
 const loading = ref(true)
+const incomplete = ref(false)
 const loadError = ref('')
 
 async function load() {
@@ -55,12 +57,13 @@ async function load() {
   loading.value = true
   loadError.value = ''
   try {
-    const [{ data: orgData }, { data: netData }] = await Promise.all([
+    const [{ data: orgData }, { data: netData, headers }] = await Promise.all([
       api.get<Organization>(`/organizations/${orgId}`, { signal }),
       api.get<NetworkSummary[]>(`/organizations/${orgId}/networks`, { signal }),
     ])
-    draftName.value = orgData.name
+    editingName.value = false
     org.value = orgData
+    incomplete.value = !!headers['x-orbit-incomplete']
     networks.value = netData
   } catch (err) {
     if (signal.aborted) return
@@ -99,7 +102,17 @@ function groupChanged() {
   addingExisting.value = false
   void load()
 }
+const editingName = ref(false)
+const renameForm = ref<HTMLFormElement>()
 const draftName = ref('')
+
+async function editName() {
+  draftName.value = org.value?.name ?? ''
+  editingName.value = true
+  await nextTick()
+  renameForm.value?.querySelector('input')?.select()
+}
+
 const saving = ref(false)
 
 function showActions(event: Event, network: NetworkSummary) {
@@ -128,11 +141,12 @@ async function change(write: () => Promise<unknown>, removed = false) {
 
 async function rename() {
   const name = draftName.value.trim()
-  if (!org.value || saving.value || !name || name === org.value.name) return
+  if (!editingName.value || !org.value || saving.value || !name || name === org.value.name) return
   await change(async () => {
     await api.patch(`/organizations/${orgId}`, { name })
     const entry = orgs.organizations.find(item => item.id === orgId)
     if (entry) entry.name = name
+    editingName.value = false
   })
 }
 
@@ -246,6 +260,10 @@ function removeMember(member: OrgMember) {
         </div>
       </div>
 
+      <div v-if="incomplete" class="zp-row" role="alert">
+        {{ t('Some networks could not be loaded.') }}
+        <Button :label="t('Retry')" text @click="load" />
+      </div>
       <Tabs class="zp-section-tabs" value="networks">
         <TabList>
           <Tab value="networks">{{ t('Networks') }}</Tab>
@@ -260,12 +278,15 @@ function removeMember(member: OrgMember) {
                 size="small" aria-haspopup="menu" @click="addMenu?.toggle($event)" />
             </div>
             <div class="zp-card" style="padding: 0">
-              <div v-if="networks.length === 0" class="zp-empty">
+              <div v-if="networks.length === 0 && !incomplete" class="zp-empty">
                 <i class="pi pi-sitemap" style="font-size: 26px; opacity: 0.4" />
                 <p>{{ t('No networks in this group yet.') }}</p>
               </div>
-              <DataTable v-else :value="networks" @row-click="(e) => openNetwork(e.data)" row-hover style="cursor: pointer">
+              <DataTable v-else-if="networks.length" :value="networks" @row-click="(e) => openNetwork(e.data)" row-hover style="cursor: pointer">
                 <Column field="name" :header="t('Name')" />
+                <Column v-if="auth.engines === 'both'" :header="t('Engine')">
+                  <template #body="{ data }">{{ data.engine === 'amneziawg' ? 'AmneziaWG' : 'ZeroTier' }}</template>
+                </Column>
                 <Column field="nwid" :header="t('Network ID')">
                   <template #body="{ data }"><span class="zp-mono">{{ data.nwid }}</span></template>
                 </Column>
@@ -308,23 +329,34 @@ function removeMember(member: OrgMember) {
             </div>
           </TabPanel>
           <TabPanel v-if="auth.owner" value="settings">
-            <form class="zp-card" @submit.prevent="rename">
-              <div class="zp-field">
-                <label for="org-name">{{ t('Group name') }}</label>
-                <InputText id="org-name" v-model="draftName" fluid />
+            <div class="zp-card group-settings">
+              <div class="setting-row">
+                <span id="group-label">{{ t('Group name') }}</span>
+                <div v-if="!editingName" class="name-actions">
+                  <strong>{{ org.name }}</strong>
+                  <Button icon="pi pi-pencil" text rounded size="small" :aria-label="t('Rename group')"
+                    :title="t('Rename group')" :disabled="saving" @click="editName" />
+                </div>
+                <form v-else ref="renameForm" class="name-actions" @submit.prevent="rename" @keydown.esc.prevent="editingName = false">
+                  <InputText id="org-name" v-model="draftName" aria-labelledby="group-label" :disabled="saving" />
+                  <Button type="submit" icon="pi pi-check" rounded size="small" :loading="saving"
+                    :aria-label="t('Save name')" :title="t('Save name')" :disabled="!draftName.trim() || draftName.trim() === org.name" />
+                  <Button type="button" icon="pi pi-times" text rounded size="small" :disabled="saving"
+                    :aria-label="t('Cancel rename')" :title="t('Cancel rename')" @click="editingName = false" />
+                </form>
               </div>
-              <div class="zp-row-between" style="margin-top: 16px; flex-wrap: wrap; gap: 12px">
-                <Button type="submit" :label="t('Save')" :disabled="saving || !draftName.trim() || draftName.trim() === org.name" />
-                <Button type="button" severity="danger" outlined :label="t('Delete group')" :disabled="saving" @click="deleteOrganization" />
+              <div class="setting-row">
+                <span>{{ t('Group removal') }}</span>
+                <Button type="button" severity="danger" outlined size="small" :label="t('Delete group')" :disabled="saving || editingName || incomplete" @click="deleteOrganization" />
               </div>
-            </form>
+            </div>
           </TabPanel>
         </TabPanels>
       </Tabs>
     </template>
 
     <Menu v-if="auth.owner" ref="actions" :model="selected ? networkActions(selected) : []" popup />
-    <Menu v-if="auth.owner" ref="addMenu" :model="addActions" popup />
+    <Menu v-if="auth.owner" ref="addMenu" class="group-add-menu" :model="addActions" popup />
     <GroupNetworkDialog v-if="auth.owner && moving" :network="{ ...moving, groupId: orgId, organization: org?.name }"
       @close="moving = undefined" @changed="groupChanged" />
     <GroupNetworkDialog v-if="auth.owner && addingExisting && org" :group="org"
@@ -347,3 +379,20 @@ function removeMember(member: OrgMember) {
     </Dialog>
   </div>
 </template>
+
+<style scoped>
+/* PrimeVue places the popup on the body and flips its origin near the viewport edge. */
+:global(.group-add-menu) { margin-top: 4px !important }
+:global(.group-add-menu[style*="transform-origin: bottom"]) { margin-top: -4px !important }
+.group-settings { padding-block: 0 }
+.setting-row, .name-actions { display: flex; align-items: center; gap: 8px; min-width: 0 }
+.setting-row { justify-content: space-between; padding-block: 16px; flex-wrap: wrap; gap: 12px }
+.setting-row + .setting-row { border-top: 1px solid var(--p-content-border-color) }
+.name-actions { max-width: 100% }
+.name-actions strong { overflow-wrap: anywhere }
+.name-actions input { min-width: 0; width: min(230px, 100%) }
+.name-actions button { flex-shrink: 0 }
+@media (max-width: 560px) {
+  .setting-row { align-items: flex-start; flex-direction: column }
+}
+</style>

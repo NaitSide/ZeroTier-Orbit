@@ -28,7 +28,7 @@ func (u caller) networkView(net map[string]any) map[string]any {
 	if !u.readOnly {
 		return net
 	}
-	out := fieldsOf(net, "nwid", "id", "name", "private", "memberCount")
+	out := fieldsOf(net, "nwid", "id", "name", "private", "memberCount", "engine")
 	out["routes"] = projectRecords(net["routes"], "target", "via")
 	return out
 }
@@ -36,6 +36,9 @@ func (u caller) networkView(net map[string]any) map[string]any {
 func (u caller) memberView(member map[string]any) map[string]any {
 	if !u.readOnly {
 		return member
+	}
+	if member["engine"] == "amneziawg" {
+		return fieldsOf(member, "address", "name", "ipAssignments", "monitor", "handshake", "peerUnavailable")
 	}
 	out := fieldsOf(member, "address", "name", "authorized", "ipAssignments", "peerUnavailable")
 	if peer, ok := member["peer"].(map[string]any); ok {

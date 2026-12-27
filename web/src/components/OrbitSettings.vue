@@ -17,7 +17,7 @@ const busy = ref(false)
 const sections = computed(() => [
   { title: 'Preferences', icon: 'pi-sliders-h' },
   { title: 'Security', icon: 'pi-shield' },
-  ...(auth.owner ? [{ title: 'Internet gateway', icon: 'pi-globe' }] : []),
+  ...(auth.owner && auth.engines !== 'amneziawg' ? [{ title: 'Internet gateway', icon: 'pi-globe' }] : []),
   { title: 'About', icon: 'pi-info-circle' },
 ])
 
@@ -64,7 +64,7 @@ function profile() {
         <GatewaySettings v-else-if="active === 'Internet gateway' && auth.owner" @busy="busy = $event" />
         <template v-else>
           <div class="brand"><img src="/favicon.svg" width="36" height="36" alt="" /> Orbit <small>v{{ auth.version }}</small></div>
-          <p>{{ t('Manage private ZeroTier networks and devices on your own server.') }}</p>
+          <p>{{ t('Manage private networks and devices on your own server.') }}</p>
           <p><a href="https://github.com/NaitSide/zerotier-orbit" target="_blank" rel="noopener noreferrer">GitHub</a> · MIT</p>
           <p>{{ t('Based on') }} <a href="https://github.com/antonio-damaso/ztpanel" target="_blank" rel="noopener noreferrer">ZTPanel</a> · Antônio Vicente</p>
         </template>

@@ -7,11 +7,16 @@ import InputText from 'primevue/inputtext'
 import Select from 'primevue/select'
 import { t } from '../i18n'
 import { api, errorMessage } from '../api/client'
+import { useAuthStore } from '../stores/auth'
 import { masks, subnetPlan } from './subnet'
 
 const props = defineProps<{ firstRun?: boolean; orgId?: string }>()
 const emit = defineEmits<{ close: []; created: [network: { nwid: string }] }>()
 const toast = useToast()
+const auth = useAuthStore()
+const engines = [{ label: 'ZeroTier', value: 'zerotier' }, { label: 'AmneziaWG', value: 'amneziawg' }]
+const engine = ref(auth.engines === 'amneziawg' ? 'amneziawg' : 'zerotier')
+const awg = computed(() => engine.value === 'amneziawg')
 const name = ref('orbit_net')
 const address = ref('')
 const prefix = ref(24)
@@ -38,7 +43,7 @@ async function create() {
   saving.value = true
   error.value = ''
   try {
-    const { data } = await api.post('/networks', { name: name.value.trim(), subnet: plan.value.target })
+    const { data } = await api.post('/networks', { engine: engine.value, name: name.value.trim(), subnet: plan.value.target })
     if (props.orgId) {
       try {
         await api.post('/organizations/' + encodeURIComponent(props.orgId) + '/networks/' + data.nwid, null, { params: { from: '' } })
@@ -62,7 +67,11 @@ async function create() {
   <Dialog :visible="true" modal :header="firstRun ? t('Create your first network') : t('Create network')"
     :style="{ width: 'min(510px, 94vw)' }" :closable="!saving" :close-on-escape="!saving" @update:visible="emit('close')">
     <form @submit.prevent="create">
-      <p class="hint"><i class="pi pi-lock" /> {{ t('Private network. You approve each device.') }}</p>
+      <div v-if="auth.engines === 'both'" class="zp-field">
+        <label for="wizard-engine">{{ t('Network engine') }}</label>
+        <Select v-model="engine" input-id="wizard-engine" :options="engines" option-label="label" option-value="value" fluid :disabled="saving" @change="error = ''" />
+      </div>
+      <p class="hint"><i class="pi pi-lock" /> {{ awg ? t('AmneziaWG uses a separate profile and a fixed IP for each device.') : t('Private network. You approve each device.') }}</p>
       <div class="zp-field">
         <label for="wizard-name">{{ t('Network name') }}</label>
         <InputText id="wizard-name" v-model="name" autofocus :disabled="saving" fluid :placeholder="t('e.g. sample_net')" @focus="($event.target as HTMLInputElement).select()" />
@@ -81,9 +90,9 @@ async function create() {
         <span v-if="loading">{{ t('Loading…') }}</span>
         <template v-else-if="plan">
           <strong>{{ plan.target }}</strong>
-          <small>{{ t('Automatic addresses') }}</small>
-          <span class="zp-mono">{{ plan.pool.ipRangeStart }} – {{ plan.pool.ipRangeEnd }}</span>
-          <small>{{ t('Reserved for the gateway') }} · {{ plan.gateway }}</small>
+          <small>{{ awg ? t('Device addresses') : t('Automatic addresses') }}</small>
+          <span class="zp-mono">{{ awg ? plan.gateway : plan.pool.ipRangeStart }} – {{ plan.pool.ipRangeEnd }}</span>
+          <small v-if="!awg">{{ t('Reserved for the gateway') }} · {{ plan.gateway }}</small>
         </template>
         <span v-else>{{ t('Enter a private IPv4 address, for example 10.143.0.0.') }}</span>
       </div>

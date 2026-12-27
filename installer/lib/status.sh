@@ -174,7 +174,7 @@ status_print_processed_ztr_block() {
 }
 
 status_print_orbit_block() {
-  local state version
+  local state version mode
   echo "Orbit:"
   if ! orbit_container_exists; then
     echo "- Контейнер ${NAIT_ORBIT_CONTAINER_NAME} не найден или Docker недоступен."
@@ -185,6 +185,12 @@ status_print_orbit_block() {
   echo "- Контейнер: ${NAIT_ORBIT_CONTAINER_NAME}"
   echo "- Статус: ${state:-неизвестно}"
   echo "- Версия: ${version:-неизвестно}"
+  mode="$(orbit_engines)"
+  case "$mode" in
+    both) echo "- Движки: ZeroTier и AmneziaWG" ;;
+    amneziawg) echo "- Движок: AmneziaWG" ;;
+    *) echo "- Движок: ZeroTier" ;;
+  esac
   echo "- Файлы: ${NAIT_ORBIT_CONTAINER_DIR}"
   if [[ "${state}" == running ]]; then
     if orbit_local_only && orbit_healthy 2>/dev/null; then
@@ -245,6 +251,11 @@ status_print_ufw_block() {
 }
 
 show_status() {
+  if orbit_container_exists && [[ "$(orbit_engines)" == amneziawg ]]; then
+    status_print_orbit_block
+    status_print_ufw_block
+    return
+  fi
   local node_id=""
   local networks_output=""
   local inferred_role="неизвестно"
