@@ -33,6 +33,7 @@ const (
 )
 
 type Server struct {
+	accountMu      sync.Mutex
 	networkMu      sync.Mutex
 	setupMu        sync.Mutex
 	gatewaySocket  string
@@ -71,48 +72,48 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/setup", rateLimited(s.setupLimiter, s.handleSetup))
 
 	s.mux.HandleFunc("POST /api/login", rateLimited(s.loginLimiter, s.handleLogin))
-	s.mux.HandleFunc("POST /api/logout", s.requireAuth(s.handleLogout))
-	s.mux.HandleFunc("GET /api/me", s.requireAuth(s.handleMe))
-	s.mux.HandleFunc("POST /api/me/password", s.requireAuth(s.handleChangeOwnPassword))
+	s.mux.HandleFunc("POST /api/logout", s.requireAuth(profile, s.handleLogout))
+	s.mux.HandleFunc("GET /api/me", s.requireAuth(profile, s.handleMe))
+	s.mux.HandleFunc("POST /api/me/password", s.requireAuth(profile, s.handleChangeOwnPassword))
 
-	s.mux.HandleFunc("GET /api/moons", s.requireAuth(s.handleMoons))
-	s.mux.HandleFunc("GET /api/status", s.requireAuth(s.handleStatus))
-	s.mux.HandleFunc("GET /api/activity", s.requireAuth(s.handleActivity))
+	s.mux.HandleFunc("GET /api/moons", s.requireAuth(ownerOnly, s.handleMoons))
+	s.mux.HandleFunc("GET /api/status", s.requireAuth(ownerOnly, s.handleStatus))
+	s.mux.HandleFunc("GET /api/activity", s.requireAuth(ownerOnly, s.handleActivity))
 
-	s.mux.HandleFunc("GET /api/subnet-suggestion", s.requireAuth(s.handleSuggest))
-	s.mux.HandleFunc("GET /api/gateway", s.requireAuth(s.handleGateway))
-	s.mux.HandleFunc("POST /api/gateway", s.requireAuth(s.handleGateway))
-	s.mux.HandleFunc("GET /api/networks", s.requireAuth(s.handleListNetworks))
-	s.mux.HandleFunc("POST /api/networks", s.requireAuth(s.networkWrite(s.handleCreateNetwork)))
-	s.mux.HandleFunc("GET /api/networks/{id}", s.requireAuth(s.handleGetNetwork))
-	s.mux.HandleFunc("PATCH /api/networks/{id}", s.requireAuth(s.networkWrite(s.handleUpdateNetwork)))
-	s.mux.HandleFunc("DELETE /api/networks/{id}", s.requireAuth(s.networkWrite(s.handleDeleteNetwork)))
+	s.mux.HandleFunc("GET /api/subnet-suggestion", s.requireAuth(ownerOnly, s.handleSuggest))
+	s.mux.HandleFunc("GET /api/gateway", s.requireAuth(ownerSessionOnly, s.handleGateway))
+	s.mux.HandleFunc("POST /api/gateway", s.requireAuth(ownerSessionOnly, s.handleGateway))
+	s.mux.HandleFunc("GET /api/networks", s.requireAuth(personalList, s.handleListNetworks))
+	s.mux.HandleFunc("POST /api/networks", s.requireAuth(networkChange, s.networkWrite(s.handleCreateNetwork)))
+	s.mux.HandleFunc("GET /api/networks/{id}", s.requireAuth(networkRead, s.handleGetNetwork))
+	s.mux.HandleFunc("PATCH /api/networks/{id}", s.requireAuth(networkChange, s.networkWrite(s.handleUpdateNetwork)))
+	s.mux.HandleFunc("DELETE /api/networks/{id}", s.requireAuth(networkChange, s.networkWrite(s.handleDeleteNetwork)))
 
-	s.mux.HandleFunc("GET /api/networks/{id}/members", s.requireAuth(s.handleListMembers))
-	s.mux.HandleFunc("GET /api/networks/{id}/members/{addr}", s.requireAuth(s.handleGetMember))
-	s.mux.HandleFunc("PATCH /api/networks/{id}/members/{addr}", s.requireAuth(s.networkWrite(s.handleUpdateMember)))
-	s.mux.HandleFunc("DELETE /api/networks/{id}/members/{addr}", s.requireAuth(s.networkWrite(s.handleDeleteMember)))
+	s.mux.HandleFunc("GET /api/networks/{id}/members", s.requireAuth(networkRead, s.handleListMembers))
+	s.mux.HandleFunc("GET /api/networks/{id}/members/{addr}", s.requireAuth(networkRead, s.handleGetMember))
+	s.mux.HandleFunc("PATCH /api/networks/{id}/members/{addr}", s.requireAuth(networkChange, s.networkWrite(s.handleUpdateMember)))
+	s.mux.HandleFunc("DELETE /api/networks/{id}/members/{addr}", s.requireAuth(networkChange, s.networkWrite(s.handleDeleteMember)))
 
-	s.mux.HandleFunc("GET /api/users", s.requireAuth(s.handleListUsers))
-	s.mux.HandleFunc("POST /api/users", s.requireAuth(s.handleCreateUser))
-	s.mux.HandleFunc("POST /api/users/{name}/password", s.requireAuth(s.handleSetUserPassword))
-	s.mux.HandleFunc("DELETE /api/users/{name}", s.requireAuth(s.handleDeleteUser))
+	s.mux.HandleFunc("GET /api/users", s.requireAuth(ownerSessionOnly, s.handleListUsers))
+	s.mux.HandleFunc("POST /api/users", s.requireAuth(ownerSessionOnly, s.handleCreateUser))
+	s.mux.HandleFunc("POST /api/users/{name}/password", s.requireAuth(ownerSessionOnly, s.handleSetUserPassword))
+	s.mux.HandleFunc("DELETE /api/users/{name}", s.requireAuth(ownerSessionOnly, s.handleDeleteUser))
 
-	s.mux.HandleFunc("GET /api/organizations", s.requireAuth(s.handleListOrganizations))
-	s.mux.HandleFunc("POST /api/organizations", s.requireAuth(s.handleCreateOrganization))
-	s.mux.HandleFunc("GET /api/organizations/{orgId}", s.requireAuth(s.handleGetOrganization))
-	s.mux.HandleFunc("DELETE /api/organizations/{orgId}", s.requireAuth(s.handleDeleteOrganization))
-	s.mux.HandleFunc("POST /api/organizations/{orgId}/members", s.requireAuth(s.handleAddOrgMember))
-	s.mux.HandleFunc("DELETE /api/organizations/{orgId}/members/{username}", s.requireAuth(s.handleRemoveOrgMember))
-	s.mux.HandleFunc("GET /api/organizations/{orgId}/networks", s.requireAuth(s.handleListOrgNetworks))
-	s.mux.HandleFunc("POST /api/organizations/{orgId}/networks/{nwid}", s.requireAuth(s.handleAssignNetworkToOrg))
-	s.mux.HandleFunc("DELETE /api/organizations/{orgId}/networks/{nwid}", s.requireAuth(s.handleUnassignNetworkFromOrg))
+	s.mux.HandleFunc("GET /api/organizations", s.requireAuth(organizationRead, s.handleListOrganizations))
+	s.mux.HandleFunc("POST /api/organizations", s.requireAuth(ownerSessionOnly, s.handleCreateOrganization))
+	s.mux.HandleFunc("GET /api/organizations/{orgId}", s.requireAuth(organizationRead, s.handleGetOrganization))
+	s.mux.HandleFunc("DELETE /api/organizations/{orgId}", s.requireAuth(ownerSessionOnly, s.handleDeleteOrganization))
+	s.mux.HandleFunc("POST /api/organizations/{orgId}/members", s.requireAuth(ownerSessionOnly, s.handleAddOrgMember))
+	s.mux.HandleFunc("DELETE /api/organizations/{orgId}/members/{username}", s.requireAuth(ownerSessionOnly, s.handleRemoveOrgMember))
+	s.mux.HandleFunc("GET /api/organizations/{orgId}/networks", s.requireAuth(organizationRead, s.handleListOrgNetworks))
+	s.mux.HandleFunc("POST /api/organizations/{orgId}/networks/{nwid}", s.requireAuth(ownerSessionOnly, s.handleAssignNetworkToOrg))
+	s.mux.HandleFunc("DELETE /api/organizations/{orgId}/networks/{nwid}", s.requireAuth(ownerSessionOnly, s.handleUnassignNetworkFromOrg))
 
-	s.mux.HandleFunc("GET /api/tokens", s.requireAuth(s.handleListTokens))
-	s.mux.HandleFunc("POST /api/tokens", s.requireAuth(s.handleCreateToken))
-	s.mux.HandleFunc("DELETE /api/tokens/{id}", s.requireAuth(s.handleRevokeToken))
+	s.mux.HandleFunc("GET /api/tokens", s.requireAuth(ownerSessionOnly, s.handleListTokens))
+	s.mux.HandleFunc("POST /api/tokens", s.requireAuth(ownerSessionOnly, s.handleCreateToken))
+	s.mux.HandleFunc("DELETE /api/tokens/{id}", s.requireAuth(ownerSessionOnly, s.handleRevokeToken))
 
-	s.mux.HandleFunc("POST /mcp", s.requireAuth(s.handleMCP))
+	s.mux.HandleFunc("POST /mcp", s.requireAuth(mcpAccess, s.handleMCP))
 }
 
 // ---- helpers ----
@@ -136,77 +137,130 @@ func decodeJSON(r *http.Request, v any) error {
 	return json.NewDecoder(r.Body).Decode(v)
 }
 
-type contextKey string
+// Each route declares its own policy. A legacy organization role never grants write access.
+type permission uint8
 
 const (
-	userContextKey     contextKey = "user"
-	readOnlyContextKey contextKey = "readOnly"
+	profile permission = iota + 1 // me, logout, own password
+	ownerSessionOnly
+	ownerOnly
+	organizationRead
+	personalList
+	networkRead
+	networkChange
+	mcpAccess
 )
 
-// requireAuth accepts either the browser's session cookie or a
-// long-lived "Authorization: Bearer <token>" API token (internal/apitoken) --
-// the latter is how scripts, the REST API from the CLI, and the /mcp
-// endpoint authenticate without a browser.
-//
-// A read-only API token may call any REST GET/HEAD route, but is
-// rejected outright on any other method under /api/*. /mcp is always
-// POST, so its own tools are instead gated per tool name in mcp.go.
-func (s *Server) requireAuth(next http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		if bearer, ok := bearerToken(r); ok {
-			username, readOnly, err := s.tokens.Authenticate(bearer)
-			if err != nil {
-				w.Header().Set("WWW-Authenticate", "Bearer")
-				writeError(w, http.StatusUnauthorized, "invalid or expired API token")
-				return
-			}
-			if readOnly && strings.HasPrefix(r.URL.Path, "/api/") && r.Method != http.MethodGet && r.Method != http.MethodHead {
-				writeError(w, http.StatusForbidden, "read-only API token cannot perform this action")
-				return
-			}
-			ctx := context.WithValue(r.Context(), userContextKey, username)
-			ctx = context.WithValue(ctx, readOnlyContextKey, readOnly)
-			next(w, r.WithContext(ctx))
-			return
-		}
+type caller struct {
+	username                            string
+	owner, bearer, readOnly, mustChange bool
+}
 
+type callerKey struct{}
+
+func currentCaller(r *http.Request) caller {
+	u, _ := r.Context().Value(callerKey{}).(caller)
+	return u
+}
+
+func userFromContext(r *http.Request) string { return currentCaller(r).username }
+
+func (s *Server) authenticate(r *http.Request) (caller, error) {
+	var u caller
+	var version string
+	if raw, ok := bearerToken(r); ok {
+		name, ro, err := s.tokens.Authenticate(raw)
+		if err != nil {
+			return u, err
+		}
+		u.username, u.bearer, u.readOnly = name, true, ro
+	} else {
 		cookie, err := r.Cookie(sessionCookieName)
 		if err != nil {
+			return u, err
+		}
+		claims, err := s.sessions.Verify(cookie.Value)
+		if err != nil {
+			return u, err
+		}
+		u.username, version = claims.User, claims.Version
+	}
+	account, err := s.users.Lookup(u.username)
+	if err != nil || (!u.bearer && account.SessionVersion != version) ||
+		(u.bearer && account.MustChangePassword) {
+		return caller{}, authsvc.ErrSessionInvalid
+	}
+	u.mustChange = account.MustChangePassword
+	u.owner = account.Owner && !u.mustChange
+	u.readOnly = u.readOnly || !u.owner
+	return u, nil
+}
+
+func (s *Server) canReadNetwork(u caller, id string) bool {
+	if !networkIDPattern.MatchString(id) {
+		return false
+	}
+	if u.owner {
+		return true
+	}
+	ok, err := s.orgs.CanViewNetwork(u.username, id)
+	return err == nil && ok
+}
+
+func (s *Server) allowed(r *http.Request, u caller, p permission) bool {
+	if u.mustChange && p != profile {
+		return false
+	}
+	switch p {
+	case profile:
+		return !u.bearer || r.Method == http.MethodGet || r.Method == http.MethodHead
+	case ownerSessionOnly:
+		return u.owner && !u.bearer
+	case ownerOnly:
+		return u.owner
+	case personalList, organizationRead, mcpAccess:
+		// Personal lists exclude non-owners. Organization and MCP handlers
+		// check membership and the requested tool before loading data.
+		return true
+	case networkRead:
+		addr := r.PathValue("addr")
+		return (addr == "" || memberIDPattern.MatchString(addr)) && s.canReadNetwork(u, r.PathValue("id"))
+	case networkChange:
+		return u.owner && !u.readOnly
+	default:
+		return false
+	}
+}
+
+func (s *Server) requireAuth(p permission, next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		u, err := s.authenticate(r)
+		if err != nil {
+			if _, token := bearerToken(r); token {
+				w.Header().Set("WWW-Authenticate", "Bearer")
+			}
 			writeError(w, http.StatusUnauthorized, "not authenticated")
 			return
 		}
-		username, err := s.sessions.Verify(cookie.Value)
-		if err != nil {
-			writeError(w, http.StatusUnauthorized, "session expired")
+		if !s.allowed(r, u, p) {
+			writeError(w, http.StatusForbidden, "access denied")
 			return
 		}
-		ctx := context.WithValue(r.Context(), userContextKey, username)
-		ctx = context.WithValue(ctx, readOnlyContextKey, false)
-		next(w, r.WithContext(ctx))
+		next(w, r.WithContext(context.WithValue(r.Context(), callerKey{}, u)))
 	}
 }
 
 func bearerToken(r *http.Request) (string, bool) {
 	auth := r.Header.Get("Authorization")
-	const prefix = "Bearer "
-	if !strings.HasPrefix(auth, prefix) {
+	if auth == "" {
 		return "", false
 	}
-	return strings.TrimPrefix(auth, prefix), true
-}
-
-func userFromContext(r *http.Request) string {
-	if u, ok := r.Context().Value(userContextKey).(string); ok {
-		return u
+	scheme, value, ok := strings.Cut(auth, " ")
+	if !ok || !strings.EqualFold(scheme, "Bearer") {
+		return "", true
 	}
-	return ""
-}
-
-// readOnlyFromContext reports whether the caller authenticated with a
-// read-only API token. A session-cookie caller is never read-only.
-func readOnlyFromContext(r *http.Request) bool {
-	ro, _ := r.Context().Value(readOnlyContextKey).(bool)
-	return ro
+	return value, true
 }
 
 // clientIP returns the request's remote address without its port, for

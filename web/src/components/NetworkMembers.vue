@@ -2,7 +2,7 @@
 import { t } from '../i18n'
 import Menu from 'primevue/menu'
 import Dialog from 'primevue/dialog'
-import { computed, onMounted, ref } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { useToast } from 'primevue/usetoast'
 import { useConfirm } from 'primevue/useconfirm'
 import { api, errorMessage } from '../api/client'
@@ -12,48 +12,41 @@ import Button from 'primevue/button'
 import InputText from 'primevue/inputtext'
 import Checkbox from 'primevue/checkbox'
 import Skeleton from 'primevue/skeleton'
+import type { Member, MemberList } from './useMembers'
 import StatusPill from './StatusPill.vue'
 
-const props = defineProps<{ networkId: string; controllerAddress?: string }>()
+const props = defineProps<{ networkId: string; controllerAddress?: string; list: MemberList; editable: boolean }>()
 
 defineEmits<{ add: [] }>()
 
-interface Member {
-  id: string
-  address: string
-  name: string
-  authorized: boolean
-  activeBridge: boolean
-  ipAssignments: string[]
-  peer?: { latency: number; versionMajor: number; version: string } | null
-}
-
 const toast = useToast()
 const confirm = useConfirm()
-const members = ref<Member[]>([])
-const loading = ref(true)
+const { members, loading, loaded, stale, reload } = props.list
 
-async function load() {
-  loading.value = true
-  try {
-    const { data } = await api.get<Member[]>(`/networks/${props.networkId}/members`)
-    members.value = data
-  } catch (err) {
-    toast.add({ severity: 'error', summary: t('Could not load members'), detail: t(errorMessage(err)), life: 5000 })
-  } finally {
-    loading.value = false
-  }
-}
+const pageSize = 25
+const page = ref(0)
+const search = ref('')
+const filtered = computed(() => {
+  const query = search.value.trim().toLowerCase()
+  if (!query) return members.value
+  return members.value.filter(m => m.address.includes(query) ||
+    m.name?.toLowerCase().includes(query) || m.ipAssignments?.some(ip => ip.toLowerCase().includes(query)))
+})
+const pages = computed(() => Math.ceil(filtered.value.length / pageSize))
+const visible = computed(() => filtered.value.slice(page.value * pageSize, (page.value + 1) * pageSize))
+watch(search, () => { page.value = 0 })
+watch(pages, n => { page.value = Math.max(0, Math.min(page.value, n - 1)) })
 
-onMounted(load)
-defineExpose({ reload: load })
-
-async function patchMember(member: Member, fields: Record<string, unknown>) {
+async function patchMember(member: Member, fields: Partial<Member>) {
   try {
     await api.patch(`/networks/${props.networkId}/members/${member.address}`, fields)
+    // A background refresh may have replaced this row while the write was pending.
+    const current = members.value.find(m => m.address === member.address)
+    if (current) Object.assign(current, fields)
+    if (loading.value) void reload()
   } catch (err) {
     toast.add({ severity: 'error', summary: t('Could not update member'), detail: t(errorMessage(err)), life: 5000 })
-    await load()
+    await reload()
   }
 }
 
@@ -85,17 +78,31 @@ async function saveBridge() {
   saving.value = true
   try {
     await api.patch('/networks/' + props.networkId + '/members/' + member.address, { activeBridge: bridge.value })
-    member.activeBridge = bridge.value
+    const current = members.value.find(m => m.address === member.address)
+    if (current) current.activeBridge = bridge.value
+    if (loading.value) void reload()
     advanced.value = false
   } catch (e) {
     toast.add({ severity: 'error', summary: t('Could not update member'), detail: t(errorMessage(e)), life: 5000 })
   } finally { saving.value = false }
 }
 
-let nameTimers: Record<string, ReturnType<typeof setTimeout>> = {}
-function onNameInput(member: Member) {
-  clearTimeout(nameTimers[member.address])
-  nameTimers[member.address] = setTimeout(() => patchMember(member, { name: member.name }), 500)
+// Keep edits out of the polling snapshot until the controller accepts them.
+const drafts = reactive(new Map<string, string>())
+const nameTimers = new Map<string, number>()
+function onNameInput(member: Member, value: string | undefined) {
+  const { address } = member
+  const name = value ?? ''
+  drafts.set(address, name)
+  clearTimeout(nameTimers.get(address))
+  const timer = window.setTimeout(async () => {
+    await patchMember(member, { name })
+    if (nameTimers.get(address) === timer) {
+      drafts.delete(address)
+      nameTimers.delete(address)
+    }
+  }, 500)
+  nameTimers.set(address, timer)
 }
 
 function confirmDelete(member: Member) {
@@ -107,9 +114,11 @@ function confirmDelete(member: Member) {
     rejectProps: { severity: 'secondary', outlined: true, label: t('Cancel') },
     accept: async () => {
       try {
-        clearTimeout(nameTimers[member.address])
+        clearTimeout(nameTimers.get(member.address))
+        nameTimers.delete(member.address)
+        drafts.delete(member.address)
         await api.delete(`/networks/${props.networkId}/members/${member.address}`)
-        await load()
+        await reload()
         toast.add({ severity: 'success', summary: t('Member removed'), life: 3000 })
       } catch (err) {
         toast.add({ severity: 'error', summary: t('Could not remove member'), detail: t(errorMessage(err)), life: 5000 })
@@ -122,23 +131,29 @@ function confirmDelete(member: Member) {
 <template>
   <div class="zp-card" style="padding: 0">
     <div class="members-header">
-      <p class="zp-card-title">{{ t('Members') }} ({{ members.length }})</p>
-      <Button class="add-member" size="small" icon="pi pi-plus" :label="t('Add member')" @click="$emit('add')" />
+      <p class="zp-card-title">{{ t('Members') }}<template v-if="loaded"> ({{ members.length }})</template></p>
+      <InputText v-if="members.length > pageSize || search" v-model="search" class="member-search" size="small"
+        type="search" :placeholder="t('Search by name, address or IP')" :aria-label="t('Search by name, address or IP')" />
+      <Button v-if="editable" class="add-member" size="small" icon="pi pi-plus" :label="t('Add member')" @click="$emit('add')" />
     </div>
 
-    <div v-if="loading" style="padding: 18px 22px">
+    <div v-if="!loaded && loading" style="padding: 18px 22px">
       <Skeleton height="2.2rem" v-for="i in 3" :key="i" style="margin-bottom: 10px" />
     </div>
 
-    <div v-else-if="members.length === 0" class="zp-empty">
+    <div v-else-if="loaded && !stale && members.length === 0" class="zp-empty">
       <i class="pi pi-users" style="font-size: 26px; opacity: 0.4" />
       <p>{{ t('No members yet. Join this network from a device to see it here.') }}</p>
     </div>
 
-    <DataTable v-else :value="members" data-key="address" style="margin-top: 8px">
+    <div v-else-if="loaded && search && !filtered.length" class="zp-empty">{{ t('No matching devices') }}</div>
+
+    <DataTable v-else-if="visible.length" :value="visible" data-key="address" style="margin-top: 8px">
       <Column field="name" :header="t('Name')">
         <template #body="{ data }">
-          <InputText v-model="data.name" size="small" :placeholder="t('(unnamed)')" @input="onNameInput(data)" />
+          <span v-if="!editable">{{ data.name || t('(unnamed)') }}</span>
+          <InputText v-else :model-value="drafts.get(data.address) ?? data.name" size="small" :placeholder="t('(unnamed)')"
+            @update:model-value="onNameInput(data, $event)" />
         </template>
       </Column>
       <Column field="address" :header="t('Address')">
@@ -146,7 +161,8 @@ function confirmDelete(member: Member) {
       </Column>
       <Column :header="t('Authorized')" style="width: 100px">
         <template #body="{ data }">
-          <Checkbox v-model="data.authorized" binary @change="onToggleAuthorized(data)" />
+          <span v-if="!editable">{{ data.authorized ? t('Yes') : t('No') }}</span>
+          <Checkbox v-else v-model="data.authorized" binary @change="onToggleAuthorized(data)" />
         </template>
       </Column>
       <Column :header="t('IP assignment')">
@@ -156,18 +172,24 @@ function confirmDelete(member: Member) {
       </Column>
       <Column :header="t('Status')" style="width: 150px">
         <template #body="{ data }">
-          <StatusPill :peer="data.peer" :is-controller="data.address === controllerAddress" />
+          <span v-if="!data.authorized && data.address !== controllerAddress" class="zp-page-subtitle">{{ t('Awaiting approval') }}</span>
+          <StatusPill v-else :stale="stale" :peer="data.peer" :is-controller="data.address === controllerAddress" />
         </template>
       </Column>
-      <Column header="" style="width: 50px">
+      <Column v-if="editable" header="" style="width: 50px">
         <template #body="{ data }">
           <Button icon="pi pi-ellipsis-v" severity="secondary" text rounded aria-haspopup="menu"
             :aria-label="t('Device actions') + ' · ' + (data.name || data.address)" @click="showActions($event, data)" />
         </template>
       </Column>
     </DataTable>
-    <Menu ref="actions" :model="menuItems" popup />
-    <Dialog v-model:visible="advanced" :header="t('Device settings')" modal :style="{ width: 'min(440px, 94vw)' }" :closable="!saving" :close-on-escape="!saving">
+    <div v-if="pages > 1" class="member-pages zp-row">
+      <Button text icon="pi pi-angle-left" :aria-label="t('Previous')" :disabled="page === 0" @click="page--" />
+      <span aria-live="polite">{{ t('Page') }} {{ page + 1 }} / {{ pages }}</span>
+      <Button text icon="pi pi-angle-right" :aria-label="t('Next')" :disabled="page + 1 >= pages" @click="page++" />
+    </div>
+    <Menu v-if="editable" ref="actions" :model="menuItems" popup />
+    <Dialog v-if="editable" v-model:visible="advanced" :header="t('Device settings')" modal :style="{ width: 'min(440px, 94vw)' }" :closable="!saving" :close-on-escape="!saving">
       <p class="zp-mono">{{ [selected?.name, selected?.address].filter(Boolean).join(' · ') }}</p>
       <label class="zp-row"><Checkbox v-model="bridge" binary :disabled="saving" /> {{ t('Allow Ethernet bridging') }}</label>
       <p class="zp-page-subtitle">{{ t('Only for devices with a bridge configured in the operating system. This does not share routed networks.') }}</p>
@@ -189,8 +211,11 @@ function confirmDelete(member: Member) {
   padding: 14px 16px 0;
 }
 .zp-card-title { margin: 0 }
+.member-search { width: min(270px, 100%); margin-left: auto }
+.member-pages { justify-content: center; padding: 6px; color: var(--zp-text-muted); font-size: 13px }
 .add-member { min-height: 34px }
 @media (max-width: 540px) {
+  .member-search { width: 100% }
   .add-member { width: 100%; min-height: 44px }
 }
 </style>

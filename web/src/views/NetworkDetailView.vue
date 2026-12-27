@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { t } from '../i18n'
-import { onMounted, ref } from 'vue'
+import { onMounted, ref, watch } from 'vue'
+import { isAxiosError } from 'axios'
+import { useAuthStore } from '../stores/auth'
+import { useOrgsStore } from '../stores/orgs'
 import { useRouter } from 'vue-router'
 import { useToast } from 'primevue/usetoast'
 import { useConfirm } from 'primevue/useconfirm'
@@ -24,12 +27,16 @@ import InputNumber from 'primevue/inputnumber'
 import Checkbox from 'primevue/checkbox'
 import Tag from 'primevue/tag'
 import Skeleton from 'primevue/skeleton'
+import { useMembers } from '../components/useMembers'
 import NetworkMembers from '../components/NetworkMembers.vue'
 import NetworkSettings from '../components/NetworkSettings.vue'
 import NetworkAdvanced from '../components/NetworkAdvanced.vue'
 
 const props = defineProps<{ id: string }>()
 const router = useRouter()
+const auth = useAuthStore()
+const orgs = useOrgsStore()
+const denied = ref(false)
 const toast = useToast()
 const confirm = useConfirm()
 
@@ -44,7 +51,17 @@ const tab = ref('overview')
 const invite = ref(false)
 const address = ref('')
 const adding = ref(false)
-const members = ref<InstanceType<typeof NetworkMembers>>()
+const list = useMembers(props.id)
+const { reload, stale, failed, lastUpdate } = list
+
+function clearAccess() {
+  network.value = null
+  denied.value = true
+  invite.value = false
+  orgs.clear()
+  if (auth.isAuthenticated) void orgs.load().catch(() => { /* Keep inaccessible organizations out of the menu. */ })
+}
+watch(list.denied, lost => { if (lost) clearAccess() })
 
 async function copyNetworkId() {
   if (!network.value?.nwid) return
@@ -63,7 +80,7 @@ async function addMember() {
   try {
     await api.patch(`/networks/${props.id}/members/${node}`, { authorized: true })
     invite.value = false
-    await members.value?.reload()
+    await reload()
     toast.add({ severity: 'success', summary: t('Device authorized'), life: 2500 })
   } catch (err) {
     toast.add({ severity: 'error', summary: errorMessage(err), life: 5000 })
@@ -76,12 +93,18 @@ async function load() {
   loading.value = true
   try {
     const [{ data: net }, { data: status }] = await Promise.all([
-      api.get(`/networks/${props.id}`),
-      api.get('/status'),
+      api.get(`/networks/${props.id}`, { timeout: 25_000 }),
+      auth.owner ? api.get('/status', { timeout: 25_000 }) : { data: { address: props.id.slice(0, 10) } },
     ])
+    denied.value = false
     network.value = net
     controllerAddress.value = status.address
+    void reload()
   } catch (err) {
+    if (isAxiosError(err) && [401, 403, 404].includes(err.response?.status ?? 0)) {
+      clearAccess()
+      return
+    }
     toast.add({ severity: 'error', summary: t('Could not load network'), detail: t(errorMessage(err)), life: 5000 })
   } finally {
     loading.value = false
@@ -146,13 +169,19 @@ function confirmDeleteNetwork() {
       <Skeleton height="10rem" />
     </div>
 
-    <template v-else-if="network">
+    <div v-else-if="!network" class="zp-empty" role="alert">
+      {{ denied ? t('access denied') : t('Could not load network') }}
+      <Button :label="t('Retry')" text @click="load" />
+    </div>
+
+    <template v-else>
       <div class="zp-page-header">
         <div>
           <div class="zp-row network-title" :class="{ editing: editingName }">
             <template v-if="!editingName">
               <h1>{{ network.name || t('(unnamed)') }}</h1>
-              <Button icon="pi pi-pencil" text rounded size="small" :aria-label="t('Rename network')" @click="startEditName" />
+              <span v-if="!auth.owner" class="zp-page-subtitle">{{ t('View only') }}</span>
+              <Button v-else icon="pi pi-pencil" text rounded size="small" :aria-label="t('Rename network')" @click="startEditName" />
             </template>
             <template v-else>
               <div class="zp-row">
@@ -176,12 +205,19 @@ function confirmDeleteNetwork() {
         <TabList scrollable>
           <Tab value="overview">{{ t('Overview') }}</Tab>
           <Tab value="members">{{ t('Members') }}</Tab>
-          <Tab value="settings">{{ t('Subnet settings') }}</Tab>
-          <Tab value="advanced">{{ t('Advanced') }}</Tab>
+          <Tab v-if="auth.owner" value="settings">{{ t('Subnet settings') }}</Tab>
+          <Tab v-if="auth.owner" value="advanced">{{ t('Advanced') }}</Tab>
         </TabList>
+        <div v-if="stale && (tab === 'overview' || tab === 'members')" class="zp-row status-notice" role="alert">
+          <span>
+            {{ failed ? t('Could not load members') : t('Device status unavailable') }}
+            <template v-if="lastUpdate"> · {{ t('Last successful update') }} {{ lastUpdate }}</template>
+          </span>
+          <Button text size="small" :label="t('Retry')" :loading="list.loading.value" @click="reload" />
+        </div>
         <TabPanels>
           <TabPanel value="overview">
-            <div class="zp-card">
+            <div v-if="auth.owner" class="zp-card">
               <p class="zp-card-title">{{ t('Access') }}</p>
               <div class="zp-row">
                 <Checkbox :model-value="!!network.private" binary input-id="privateToggle" @update:model-value="togglePrivate" />
@@ -191,19 +227,19 @@ function confirmDeleteNetwork() {
               </div>
             </div>
 
-            <NetworkActivity :key="id" :network-id="id" :controller-address="controllerAddress" @members="tab = 'members'" />
-            <Button v-if="!network.ipAssignmentPools?.length" :label="t('Set up a subnet')" icon="pi pi-arrow-right" @click="tab = 'settings'" />
+            <NetworkActivity :list="list" :controller-address="controllerAddress" @members="tab = 'members'" />
+            <Button v-if="auth.owner && !network.ipAssignmentPools?.length" :label="t('Set up a subnet')" icon="pi pi-arrow-right" @click="tab = 'settings'" />
           </TabPanel>
 
           <TabPanel value="members">
-            <NetworkMembers ref="members" :network-id="id" :controller-address="controllerAddress" @add="address = ''; invite = true" />
+            <NetworkMembers :editable="auth.owner" :list="list" :network-id="id" :controller-address="controllerAddress" @add="address = ''; invite = true" />
           </TabPanel>
 
-          <TabPanel value="settings">
+          <TabPanel v-if="auth.owner" value="settings">
             <SubnetSettings :network="network" :network-id="id" @updated="network = $event" @manual="tab = 'advanced'" />
           </TabPanel>
 
-          <TabPanel value="advanced">
+          <TabPanel v-if="auth.owner" value="advanced">
             <NetworkSettings :network-id="id" :network="network" @updated="load">
               <AccordionPanel value="parameters">
                 <AccordionHeader>{{ t('Network parameters') }}</AccordionHeader>
@@ -229,7 +265,7 @@ function confirmDeleteNetwork() {
           </TabPanel>
         </TabPanels>
       </Tabs>
-      <Dialog v-model:visible="invite" modal :header="t('Add member')" style="width: min(460px, 94vw)">
+      <Dialog v-if="auth.owner" v-model:visible="invite" modal :header="t('Add member')" style="width: min(460px, 94vw)">
         <p>{{ t('In ZeroTier on your device, select Join Network and enter the network ID:') }}</p>
         <CopyValue :value="id" />
         <p>{{ t('Then approve the request in the Members tab.') }}</p>
@@ -244,6 +280,7 @@ function confirmDeleteNetwork() {
 </template>
 
 <style scoped>
+.status-notice { flex-wrap: wrap; margin-top: 12px; color: var(--zp-relay-text); font-size: 13px }
 .network-title { gap: 10px }
 .network-title.editing { flex-wrap: wrap }
 .network-title > :deep(.p-tag), .network-title > :deep(.p-button) { flex-shrink: 0 }

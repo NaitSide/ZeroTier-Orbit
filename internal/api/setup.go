@@ -68,6 +68,11 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request) {
 	}
 	s.audit.Record(req.Username, "completed first-run setup", req.Username, "")
 
-	s.issueSessionCookie(w, r, req.Username)
+	user, err := s.users.Lookup(req.Username)
+	if err != nil {
+		writeError(w, 500, "could not load account")
+		return
+	}
+	s.issueSessionCookie(w, r, user)
 	writeJSON(w, http.StatusCreated, map[string]any{"username": req.Username, "role": "owner", "version": orbitVersion})
 }

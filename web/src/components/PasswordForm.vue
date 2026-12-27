@@ -38,7 +38,7 @@ async function submit() {
   saving.value = true
   try {
     await api.post('/me/password', { currentPassword: currentPassword.value, newPassword: newPassword.value })
-    auth.clearMustChangePassword()
+    if (auth.mustChangePassword) await auth.checkSession()
     toast.add({ severity: 'success', summary: t('Password updated'), life: 3000 })
     if (forced) router.push({ name: 'networks' })
     currentPassword.value = ''

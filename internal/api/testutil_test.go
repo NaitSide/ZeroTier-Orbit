@@ -3,12 +3,12 @@ package api
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strconv"
 	"sync"
 	"testing"
 
@@ -37,7 +37,7 @@ func newFakeController() *fakeController {
 	}
 }
 
-func (f *fakeController) start(t *testing.T) *httptest.Server {
+func (f *fakeController) start(t testing.TB) *httptest.Server {
 	t.Helper()
 	mux := http.NewServeMux()
 
@@ -64,7 +64,7 @@ func (f *fakeController) start(t *testing.T) *httptest.Server {
 		defer f.mu.Unlock()
 		if id == "abc123def0______" {
 			f.nextID++
-			id = "testnw" + itoa(f.nextID)
+			id = fmt.Sprintf("abc123def0%06x", f.nextID)
 		}
 		net, ok := f.networks[id]
 		if !ok {
@@ -155,10 +155,6 @@ func (f *fakeController) start(t *testing.T) *httptest.Server {
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	return srv
-}
-
-func itoa(n int) string {
-	return strconv.Itoa(n)
 }
 
 // testEnv bundles a live Server plus the pieces a test needs to poke

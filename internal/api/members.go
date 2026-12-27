@@ -1,62 +1,111 @@
 package api
 
 import (
+	"context"
+	"errors"
 	"net/http"
-	"sort"
+	"slices"
+	"sync"
+	"sync/atomic"
+
+	"github.com/antonio-damaso/ztpanel/internal/ztapi"
 )
 
-// handleListMembers returns every member of a network, each enriched
-// with its live peer status (online/relay/offline, latency) so the
-// UI can render connection state without a second round trip per row.
 func (s *Server) handleListMembers(w http.ResponseWriter, r *http.Request) {
-	members, err := s.networkMembers(r.PathValue("id"))
+	members, err := s.loadMembers(r.Context(), r.PathValue("id"))
 	if err != nil {
-		writeError(w, http.StatusBadGateway, "could not list members: "+err.Error())
+		writeError(w, http.StatusBadGateway, "could not list members")
 		return
 	}
-	writeJSON(w, http.StatusOK, members)
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, currentCaller(r).membersView(members))
 }
 
-// networkMembers is shared by handleListMembers and the MCP
-// list_members tool.
+// MCP uses the same ordering and peer availability semantics as the web UI.
 func (s *Server) networkMembers(networkID string) ([]map[string]any, error) {
-	memberIDs, err := s.zt.ListMemberIDs(networkID)
+	return s.loadMembers(context.Background(), networkID)
+}
+
+func (s *Server) loadMembers(parent context.Context, networkID string) ([]map[string]any, error) {
+	ctx, cancel := context.WithCancelCause(parent)
+	defer cancel(nil)
+	ids, err := s.zt.ListMemberIDsContext(ctx, networkID)
 	if err != nil {
 		return nil, err
 	}
+	if ids == nil {
+		return nil, errors.New("missing controller member list")
+	}
+	addresses := make([]string, 0, len(ids))
+	for addr := range ids {
+		addresses = append(addresses, addr)
+	}
+	slices.Sort(addresses)
+	members := make([]map[string]any, len(addresses))
+	if len(members) == 0 {
+		return members, nil
+	}
 
-	peersByAddr := s.peersByAddress()
+	// ZeroTier returns IDs and revisions, not full records. Bound parallel reads
+	// and keep a slot per ID so completion order cannot reorder the table.
+	const parallel = 4
+	var next atomic.Int64
+	var workers sync.WaitGroup
+	for range min(parallel, len(addresses)) {
+		workers.Go(func() {
+			for ctx.Err() == nil {
+				i := int(next.Add(1) - 1)
+				if i >= len(addresses) {
+					return
+				}
+				member, err := s.zt.GetMemberContext(ctx, networkID, addresses[i])
+				if err != nil {
+					var apiErr *ztapi.APIError
+					if errors.As(err, &apiErr) && apiErr.Status == http.StatusNotFound {
+						continue // Removed since the list was read.
+					}
+					cancel(err)
+					return
+				}
+				if member == nil || member["address"] != addresses[i] {
+					cancel(errors.New("invalid controller member record"))
+					return
+				}
+				members[i] = member
+			}
+		})
+	}
+	workers.Wait()
+	if err := context.Cause(ctx); err != nil {
+		return nil, err
+	}
+	members = slices.DeleteFunc(members, func(m map[string]any) bool { return m == nil })
 
-	members := make([]map[string]any, 0, len(memberIDs))
-	for addr := range memberIDs {
-		member, err := s.zt.GetMember(networkID, addr)
-		if err != nil {
-			continue
+	// Read connectivity last. An unavailable peer snapshot is distinct from a
+	// successful empty one. Keep names, approval and IPs in either case.
+	peers, err := s.zt.PeersContext(ctx)
+	if ctx.Err() != nil {
+		return nil, context.Cause(ctx)
+	}
+	available := err == nil && peers != nil
+	byAddr := make(map[string]map[string]any, len(peers))
+	for _, peer := range peers {
+		if addr := toString(peer["address"]); addr != "" {
+			byAddr[addr] = peer
+		} else {
+			available = false
 		}
-		if peer, ok := peersByAddr[addr]; ok {
+	}
+	for _, member := range members {
+		delete(member, "peer")
+		delete(member, "peerUnavailable")
+		if !available {
+			member["peerUnavailable"] = true
+		} else if peer := byAddr[toString(member["address"])]; peer != nil {
 			member["peer"] = peer
 		}
-		members = append(members, member)
 	}
-
-	sort.Slice(members, func(i, j int) bool {
-		return toString(members[i]["address"]) < toString(members[j]["address"])
-	})
 	return members, nil
-}
-
-func (s *Server) peersByAddress() map[string]map[string]any {
-	peers, err := s.zt.Peers()
-	result := map[string]map[string]any{}
-	if err != nil {
-		return result
-	}
-	for _, p := range peers {
-		if addr, ok := p["address"].(string); ok {
-			result[addr] = p
-		}
-	}
-	return result
 }
 
 func (s *Server) handleGetMember(w http.ResponseWriter, r *http.Request) {
@@ -66,7 +115,7 @@ func (s *Server) handleGetMember(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "member not found")
 		return
 	}
-	writeJSON(w, http.StatusOK, member)
+	writeJSON(w, http.StatusOK, currentCaller(r).memberView(member))
 }
 
 // handleUpdateMember forwards a partial member object to the

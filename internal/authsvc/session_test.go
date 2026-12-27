@@ -20,7 +20,7 @@ func newTestSessionSigner(t *testing.T) *SessionSigner {
 func TestSessionIssueAndVerify(t *testing.T) {
 	s := newTestSessionSigner(t)
 
-	token, expires := s.Issue("alice")
+	token, expires := s.Issue(User{Name: "alice", SessionVersion: "example"})
 	if token == "" {
 		t.Fatal("Issue returned an empty token")
 	}
@@ -28,22 +28,22 @@ func TestSessionIssueAndVerify(t *testing.T) {
 		t.Fatalf("expires = %v, want a time in the future", expires)
 	}
 
-	username, err := s.Verify(token)
+	claims, err := s.Verify(token)
 	if err != nil {
 		t.Fatalf("Verify: %v", err)
 	}
-	if username != "alice" {
-		t.Errorf("Verify username = %q, want alice", username)
+	if claims.User != "alice" || claims.Version != "example" {
+		t.Errorf("unexpected claims: %+v", claims)
 	}
 }
 
 func TestSessionVerifyRejectsTamperedToken(t *testing.T) {
 	s := newTestSessionSigner(t)
-	token, _ := s.Issue("alice")
+	token, _ := s.Issue(User{Name: "alice", SessionVersion: "example"})
 
 	tampered := token[:len(token)-1] + "x"
 	if tampered == token {
-		t.Fatal("tampering did not change the token")
+		tampered = token[:len(token)-1] + "y"
 	}
 	if _, err := s.Verify(tampered); err != ErrSessionInvalid {
 		t.Fatalf("Verify tampered token: got %v, want ErrSessionInvalid", err)
@@ -54,7 +54,7 @@ func TestSessionVerifyRejectsForeignSignature(t *testing.T) {
 	a := newTestSessionSigner(t)
 	b := newTestSessionSigner(t)
 
-	token, _ := a.Issue("alice")
+	token, _ := a.Issue(User{Name: "alice", SessionVersion: "example"})
 	if _, err := b.Verify(token); err != ErrSessionInvalid {
 		t.Fatalf("Verify with a different key: got %v, want ErrSessionInvalid", err)
 	}
@@ -87,17 +87,17 @@ func TestSessionKeyPersistsAcrossSigners(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewSessionSigner: %v", err)
 	}
-	token, _ := a.Issue("alice")
+	token, _ := a.Issue(User{Name: "alice", SessionVersion: "example"})
 
 	b, err := NewSessionSigner(keyPath)
 	if err != nil {
 		t.Fatalf("NewSessionSigner (reload): %v", err)
 	}
-	username, err := b.Verify(token)
+	claims, err := b.Verify(token)
 	if err != nil {
 		t.Fatalf("Verify after reload: %v", err)
 	}
-	if username != "alice" {
-		t.Errorf("username = %q, want alice", username)
+	if claims.User != "alice" || claims.Version != "example" {
+		t.Errorf("unexpected claims: %+v", claims)
 	}
 }

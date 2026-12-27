@@ -7,11 +7,8 @@
 // Authorization: Bearer <api token> header here, since MCP clients
 // don't carry browser cookies).
 //
-// Tool scope is deliberately asymmetric: full CRUD on networks and
-// members (the actual point of letting an LLM drive ztpanel), but
-// organizations/activity are read-only here. Creating/deleting
-// organizations and changing membership stays a web-UI-only action,
-// so an LLM can't restructure who has access to what.
+// Only the owner with write access may change networks or devices.
+// Organization changes and gateway operations are never MCP tools.
 package api
 
 import (
@@ -44,10 +41,7 @@ func (s *Server) handleMCP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	isNotification := len(msg.ID) == 0 || string(msg.ID) == "null"
-	username := userFromContext(r)
-	readOnly := readOnlyFromContext(r)
-
-	result, rpcErr := s.dispatchMCP(msg.Method, msg.Params, username, readOnly)
+	result, rpcErr := s.dispatchMCP(msg.Method, msg.Params, currentCaller(r))
 
 	if isNotification {
 		// JSON-RPC notifications get no response body at all.
@@ -75,12 +69,12 @@ func writeJSONRPCError(w http.ResponseWriter, status int, id json.RawMessage, co
 	writeJSON(w, status, body)
 }
 
-func (s *Server) dispatchMCP(method string, params json.RawMessage, username string, readOnly bool) (any, *jsonrpcError) {
+func (s *Server) dispatchMCP(method string, params json.RawMessage, u caller) (any, *jsonrpcError) {
 	switch method {
 	case "initialize":
 		return map[string]any{
 			"protocolVersion": mcpProtocolVersion,
-			"serverInfo":      map[string]any{"name": "ztpanel", "version": "0.1.0"},
+			"serverInfo":      map[string]any{"name": "ztpanel", "version": orbitVersion},
 			"capabilities":    map[string]any{"tools": map[string]any{}},
 		}, nil
 
@@ -91,10 +85,16 @@ func (s *Server) dispatchMCP(method string, params json.RawMessage, username str
 		return map[string]any{}, nil
 
 	case "tools/list":
-		return map[string]any{"tools": mcpTools}, nil
+		tools := make([]map[string]any, 0, len(mcpTools))
+		for _, tool := range mcpTools {
+			if u.mayUseTool(toString(tool["name"])) {
+				tools = append(tools, tool)
+			}
+		}
+		return map[string]any{"tools": tools}, nil
 
 	case "tools/call":
-		return s.handleToolCall(params, username, readOnly)
+		return s.handleToolCall(params, u)
 
 	default:
 		return nil, &jsonrpcError{Code: -32601, Message: "method not found: " + method}
@@ -111,12 +111,23 @@ var mcpMutatingTools = map[string]bool{
 	"delete_member":  true,
 }
 
+func (u caller) mayUseTool(name string) bool {
+	switch name {
+	case "list_networks", "get_network", "list_members", "get_member", "list_organizations", "get_organization", "list_organization_networks":
+		return true
+	case "get_activity":
+		return u.owner
+	default:
+		return mcpMutatingTools[name] && u.owner && !u.readOnly
+	}
+}
+
 type toolCallParams struct {
 	Name      string         `json:"name"`
 	Arguments map[string]any `json:"arguments"`
 }
 
-func (s *Server) handleToolCall(params json.RawMessage, username string, readOnly bool) (any, *jsonrpcError) {
+func (s *Server) handleToolCall(params json.RawMessage, u caller) (any, *jsonrpcError) {
 	var p toolCallParams
 	if err := json.Unmarshal(params, &p); err != nil {
 		return nil, &jsonrpcError{Code: -32602, Message: "invalid params"}
@@ -126,34 +137,37 @@ func (s *Server) handleToolCall(params json.RawMessage, username string, readOnl
 	if !ok {
 		return nil, &jsonrpcError{Code: -32602, Message: "unknown tool: " + p.Name}
 	}
-	if readOnly && mcpMutatingTools[p.Name] {
-		return map[string]any{
-			"content": []map[string]any{{"type": "text", "text": "this API token is read-only and cannot call " + p.Name}},
-			"isError": true,
-		}, nil
+	if !u.mayUseTool(p.Name) {
+		return toolFailure("access denied"), nil
 	}
 	if p.Arguments == nil {
 		p.Arguments = map[string]any{}
 	}
 
+	if p.Name == "get_network" || p.Name == "get_member" || p.Name == "list_members" {
+		if !s.canReadNetwork(u, argString(p.Arguments, "network_id")) ||
+			(p.Name == "get_member" && !memberIDPattern.MatchString(argString(p.Arguments, "address"))) {
+			return toolFailure("access denied"), nil
+		}
+	}
+	if (p.Name == "update_member" || p.Name == "delete_member") && !memberIDPattern.MatchString(argString(p.Arguments, "address")) {
+		return toolFailure("invalid member address"), nil
+	}
 	if mcpMutatingTools[p.Name] {
 		s.networkMu.Lock()
 		defer s.networkMu.Unlock()
 		if p.Name != "create_network" {
 			if err := s.mayWrite(argString(p.Arguments, "network_id"), argString(p.Arguments, "address"), false); err != nil {
-				return map[string]any{"content": []map[string]any{{"type": "text", "text": err.Error()}}, "isError": true}, nil
+				return toolFailure(err.Error()), nil
 			}
 		}
 	}
-	result, err := tool(s, username, p.Arguments)
+	result, err := tool(s, u, p.Arguments)
 	if err != nil {
-		// A tool-execution failure is a normal (if unsuccessful) MCP
-		// result, not a JSON-RPC protocol error -- it lets the model
-		// see what went wrong and decide what to do next.
-		return map[string]any{
-			"content": []map[string]any{{"type": "text", "text": err.Error()}},
-			"isError": true,
-		}, nil
+		if !u.owner {
+			return toolFailure("requested data unavailable"), nil
+		}
+		return toolFailure(err.Error()), nil
 	}
 
 	text, marshalErr := json.Marshal(result)
@@ -163,6 +177,10 @@ func (s *Server) handleToolCall(params json.RawMessage, username string, readOnl
 	return map[string]any{
 		"content": []map[string]any{{"type": "text", "text": string(text)}},
 	}, nil
+}
+
+func toolFailure(reason string) map[string]any {
+	return map[string]any{"content": []map[string]any{{"type": "text", "text": reason}}, "isError": true}
 }
 
 // ---- argument helpers ----
@@ -189,42 +207,45 @@ func argLimit(args map[string]any, key string, def int) int {
 
 // ---- tool catalog ----
 
-type mcpToolHandler func(s *Server, username string, args map[string]any) (any, error)
+type mcpToolHandler func(s *Server, u caller, args map[string]any) (any, error)
 
 var mcpToolHandlers = map[string]mcpToolHandler{
-	"list_networks": func(s *Server, _ string, _ map[string]any) (any, error) { return s.personalNetworks() },
-	"get_network": func(s *Server, _ string, a map[string]any) (any, error) {
-		return s.zt.GetNetwork(argString(a, "network_id"))
+	"list_networks": func(s *Server, u caller, _ map[string]any) (any, error) { return s.personalNetworks(u) },
+	"get_network": func(s *Server, u caller, a map[string]any) (any, error) {
+		net, err := s.zt.GetNetwork(argString(a, "network_id"))
+		return u.networkView(net), err
 	},
 	"create_network": mcpCreateNetwork,
 	"update_network": mcpUpdateNetwork,
 	"delete_network": mcpDeleteNetwork,
-	"list_members": func(s *Server, _ string, a map[string]any) (any, error) {
-		return s.networkMembers(argString(a, "network_id"))
+	"list_members": func(s *Server, u caller, a map[string]any) (any, error) {
+		rows, err := s.networkMembers(argString(a, "network_id"))
+		return u.membersView(rows), err
 	},
-	"get_member": func(s *Server, _ string, a map[string]any) (any, error) {
-		return s.zt.GetMember(argString(a, "network_id"), argString(a, "address"))
+	"get_member": func(s *Server, u caller, a map[string]any) (any, error) {
+		member, err := s.zt.GetMember(argString(a, "network_id"), argString(a, "address"))
+		return u.memberView(member), err
 	},
 	"update_member":              mcpUpdateMember,
 	"delete_member":              mcpDeleteMember,
-	"list_organizations":         func(s *Server, username string, _ map[string]any) (any, error) { return s.orgs.ListForUser(username) },
+	"list_organizations":         func(s *Server, u caller, _ map[string]any) (any, error) { return s.organizationsFor(u) },
 	"get_organization":           mcpGetOrganization,
 	"list_organization_networks": mcpListOrganizationNetworks,
-	"get_activity": func(s *Server, _ string, a map[string]any) (any, error) {
+	"get_activity": func(s *Server, _ caller, a map[string]any) (any, error) {
 		return s.audit.Recent(argLimit(a, "limit", 50))
 	},
 }
 
-func mcpCreateNetwork(s *Server, username string, args map[string]any) (any, error) {
+func mcpCreateNetwork(s *Server, u caller, args map[string]any) (any, error) {
 	net, err := s.createNetwork(argString(args, "name"), argString(args, "subnet"))
 	if err != nil {
 		return nil, err
 	}
-	s.audit.Record(username, "created network", toString(net["name"])+" ("+toString(net["nwid"])+")", "via MCP")
+	s.audit.Record(u.username, "created network", toString(net["name"])+" ("+toString(net["nwid"])+")", "via MCP")
 	return net, nil
 }
 
-func mcpUpdateNetwork(s *Server, username string, args map[string]any) (any, error) {
+func mcpUpdateNetwork(s *Server, u caller, args map[string]any) (any, error) {
 	id := argString(args, "network_id")
 	fields := argObject(args, "fields")
 	if err := s.checkNetworkUpdate(id, fields); err != nil {
@@ -234,57 +255,57 @@ func mcpUpdateNetwork(s *Server, username string, args map[string]any) (any, err
 	if err != nil {
 		return nil, err
 	}
-	s.audit.Record(username, "updated network", toString(net["name"])+" ("+id+")", changedFieldNames(fields)+" (via MCP)")
+	s.audit.Record(u.username, "updated network", toString(net["name"])+" ("+id+")", changedFieldNames(fields)+" (via MCP)")
 	return net, nil
 }
 
-func mcpDeleteNetwork(s *Server, username string, args map[string]any) (any, error) {
+func mcpDeleteNetwork(s *Server, u caller, args map[string]any) (any, error) {
 	id := argString(args, "network_id")
 	name := id
 	if net, err := s.zt.GetNetwork(id); err == nil {
 		name = toString(net["name"]) + " (" + id + ")"
 	}
-	if err := s.zt.DeleteNetwork(id); err != nil {
+	if err := s.deleteNetwork(id); err != nil {
 		return nil, err
 	}
-	s.audit.Record(username, "deleted network", name, "via MCP")
+	s.audit.Record(u.username, "deleted network", name, "via MCP")
 	return map[string]any{"deleted": true}, nil
 }
 
-func mcpUpdateMember(s *Server, username string, args map[string]any) (any, error) {
+func mcpUpdateMember(s *Server, u caller, args map[string]any) (any, error) {
 	networkID, addr := argString(args, "network_id"), argString(args, "address")
 	fields := argObject(args, "fields")
 	member, err := s.zt.UpsertMember(networkID, addr, fields)
 	if err != nil {
 		return nil, err
 	}
-	s.audit.Record(username, "updated member", addr+" on "+networkID, changedFieldNames(fields)+" (via MCP)")
+	s.audit.Record(u.username, "updated member", addr+" on "+networkID, changedFieldNames(fields)+" (via MCP)")
 	return member, nil
 }
 
-func mcpDeleteMember(s *Server, username string, args map[string]any) (any, error) {
+func mcpDeleteMember(s *Server, u caller, args map[string]any) (any, error) {
 	networkID, addr := argString(args, "network_id"), argString(args, "address")
 	if err := s.zt.DeleteMember(networkID, addr); err != nil {
 		return nil, err
 	}
-	s.audit.Record(username, "removed member", addr+" from "+networkID, "via MCP")
+	s.audit.Record(u.username, "removed member", addr+" from "+networkID, "via MCP")
 	return map[string]any{"deleted": true}, nil
 }
 
-func mcpGetOrganization(s *Server, username string, args map[string]any) (any, error) {
-	org, _, err := s.orgMembership(argString(args, "organization_id"), username)
+func mcpGetOrganization(s *Server, u caller, args map[string]any) (any, error) {
+	org, err := s.organizationFor(u, argString(args, "organization_id"))
 	if err != nil {
 		return nil, mcpOrgError(err)
 	}
 	return org, nil
 }
 
-func mcpListOrganizationNetworks(s *Server, username string, args map[string]any) (any, error) {
-	org, _, err := s.orgMembership(argString(args, "organization_id"), username)
+func mcpListOrganizationNetworks(s *Server, u caller, args map[string]any) (any, error) {
+	org, err := s.organizationFor(u, argString(args, "organization_id"))
 	if err != nil {
 		return nil, mcpOrgError(err)
 	}
-	return s.organizationNetworks(org)
+	return s.organizationNetworks(u, org)
 }
 
 func mcpOrgError(err error) error {
@@ -300,12 +321,12 @@ func mcpOrgError(err error) error {
 var mcpTools = []map[string]any{
 	{
 		"name":        "list_networks",
-		"description": "List ZeroTier networks not assigned to any organization (personal/ungrouped networks).",
+		"description": "List the owner's personal networks. Viewers use list_organization_networks for their organizations.",
 		"inputSchema": objSchema(nil, nil),
 	},
 	{
 		"name":        "get_network",
-		"description": "Get full detail for one ZeroTier network by its 16-character network ID.",
+		"description": "Get permitted details of a ZeroTier network by its 16-character network ID.",
 		"inputSchema": objSchema(map[string]any{"network_id": strSchema("The network's 16-character ID")}, []string{"network_id"}),
 	},
 	{
@@ -358,17 +379,17 @@ var mcpTools = []map[string]any{
 	},
 	{
 		"name":        "list_organizations",
-		"description": "List the organizations the authenticated user belongs to.",
+		"description": "List organizations visible to this account.",
 		"inputSchema": objSchema(nil, nil),
 	},
 	{
 		"name":        "get_organization",
-		"description": "Get one organization's detail (members and assigned networks), if the authenticated user belongs to it.",
+		"description": "Get a visible organization and assigned networks. Only the panel owner sees the roster.",
 		"inputSchema": objSchema(map[string]any{"organization_id": strSchema("The organization's ID")}, []string{"organization_id"}),
 	},
 	{
 		"name":        "list_organization_networks",
-		"description": "List the networks assigned to one organization, if the authenticated user belongs to it.",
+		"description": "List the networks assigned to a visible organization.",
 		"inputSchema": objSchema(map[string]any{"organization_id": strSchema("The organization's ID")}, []string{"organization_id"}),
 	},
 	{

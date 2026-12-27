@@ -1,55 +1,20 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import Button from 'primevue/button'
-import { api } from '../api/client'
+import type { MemberList } from './useMembers'
 import { t } from '../i18n'
 import StatusPill from './StatusPill.vue'
-import { peerStatus, type Peer } from './peerStatus'
+import { peerStatus } from './peerStatus'
 
-interface Member {
-  address: string
-  name?: string
-  authorized: boolean
-  ipAssignments?: string[]
-  peer?: Peer | null
-}
-
-const props = defineProps<{ networkId: string; controllerAddress?: string }>()
+const props = defineProps<{ list: MemberList; controllerAddress?: string }>()
 defineEmits<{ members: [] }>()
-const nodes = ref<Member[]>([])
-const loading = ref(false)
-const failed = ref(false)
+const { members, loading, loaded, stale, reload } = props.list
+const nodes = computed(() => members.value.filter(m => m.address !== props.controllerAddress))
 const page = ref(0)
 const pageSize = 6
 const visible = computed(() => nodes.value.slice(page.value * pageSize, (page.value + 1) * pageSize))
-const request = new AbortController()
-let timer: number
-
-async function refresh() {
-  if (loading.value || document.hidden) return
-  loading.value = true
-  try {
-    const { data } = await api.get<Member[]>('/networks/' + props.networkId + '/members', { signal: request.signal })
-    nodes.value = (data ?? []).filter(m => m.address !== props.controllerAddress)
-      .sort((a, b) => a.address.localeCompare(b.address))
-    page.value = Math.min(page.value, Math.max(0, Math.ceil(nodes.value.length / pageSize) - 1))
-    failed.value = false
-  } catch {
-    failed.value = true
-  } finally {
-    loading.value = false
-  }
-}
-
-onMounted(() => {
-  refresh()
-  timer = window.setInterval(refresh, 30000)
-  document.addEventListener('visibilitychange', refresh)
-})
-onUnmounted(() => {
-  request.abort()
-  window.clearInterval(timer)
-  document.removeEventListener('visibilitychange', refresh)
+watch(() => nodes.value.length, count => {
+  page.value = Math.min(page.value, Math.max(0, Math.ceil(count / pageSize) - 1))
 })
 </script>
 
@@ -57,11 +22,11 @@ onUnmounted(() => {
   <section class="zp-card">
     <div class="zp-row-between">
       <h2 class="zp-card-title" style="margin: 0">{{ t('Network activity') }}</h2>
-      <Button text rounded icon="pi pi-refresh" :aria-label="t('Refresh')" :loading="loading" @click="refresh" />
+      <Button text rounded icon="pi pi-refresh" :aria-label="t('Refresh')" :loading="loading" @click="reload" />
     </div>
-    <p v-if="failed" role="alert">{{ t('Could not load members') }}</p>
-    <p v-else-if="!nodes.length" role="status">{{ loading ? t('Loading…') : t('No other devices in this network yet.') }}</p>
-    <template v-else>
+    <p v-if="!loaded && loading" role="status">{{ t('Loading…') }}</p>
+    <p v-else-if="loaded && !stale && !nodes.length" role="status">{{ t('No other devices in this network yet.') }}</p>
+    <template v-else-if="nodes.length">
       <p class="zp-page-subtitle">{{ t('Device status as seen by the controller. Updates every 30 seconds.') }}</p>
       <div class="map">
         <div class="hub">
@@ -70,7 +35,7 @@ onUnmounted(() => {
         </div>
         <div class="links" aria-hidden="true">
           <svg v-for="(node, i) in visible" :key="node.address" viewBox="0 0 100 100" preserveAspectRatio="none">
-            <path :class="node.authorized ? peerStatus(node.peer) : 'pending'"
+            <path :class="node.authorized ? peerStatus(node.peer, false, stale) : 'pending'"
               :d="'M0 50 C46 50 54 ' + (i + 0.5) * 100 / visible.length + ' 100 ' + (i + 0.5) * 100 / visible.length" />
           </svg>
         </div>
@@ -80,7 +45,7 @@ onUnmounted(() => {
               <strong>{{ node.name || node.address }}</strong>
               <small class="zp-mono">{{ node.ipAssignments?.[0] || (node.name ? node.address : '') }}</small>
             </span>
-            <StatusPill v-if="node.authorized" :peer="node.peer" />
+            <StatusPill v-if="node.authorized" :peer="node.peer" :stale="stale" />
             <small v-else>{{ t('Awaiting approval') }}</small>
           </button>
         </div>

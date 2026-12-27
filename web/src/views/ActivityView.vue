@@ -1,8 +1,5 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue'
-import { isAxiosError } from 'axios'
-import { useRouter } from 'vue-router'
-import { useAuthStore } from '../stores/auth'
 import { language, t } from '../i18n'
 import { api } from '../api/client'
 import DataTable from 'primevue/datatable'
@@ -19,8 +16,6 @@ interface ActivityEntry {
   detail?: string
 }
 
-const router = useRouter()
-const auth = useAuthStore()
 const requests = new AbortController()
 const failed = ref(false)
 const entries = ref<ActivityEntry[]>([])
@@ -34,11 +29,6 @@ async function load() {
     entries.value = data
   } catch (err) {
     if (requests.signal.aborted) return
-    if (isAxiosError(err) && err.response?.status === 401) {
-      auth.username = null
-      await router.replace({ name: 'login', query: { redirect: router.currentRoute.value.fullPath } })
-      return
-    }
     failed.value = true
   } finally {
     loading.value = false

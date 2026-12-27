@@ -4,6 +4,7 @@
 package authsvc
 
 import (
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"os"
@@ -18,9 +19,10 @@ var ErrUserNotFound = errors.New("user not found")
 var ErrInvalidCredentials = errors.New("invalid credentials")
 
 type User struct {
-	Owner        bool   `json:"owner,omitempty"`
-	Name         string `json:"name"`
-	PasswordHash string `json:"passwordHash"`
+	SessionVersion string `json:"sessionVersion,omitempty"`
+	Owner          bool   `json:"owner,omitempty"`
+	Name           string `json:"name"`
+	PasswordHash   string `json:"passwordHash"`
 	// MustChangePassword forces a password reset on next login.
 	MustChangePassword bool `json:"mustChangePassword"`
 }
@@ -63,11 +65,25 @@ func NewUserStore(path string) (*UserStore, error) {
 	return s, nil
 }
 
-func (s *UserStore) IsOwner(name string) bool {
+// Lookup reads the current account for each request, without exposing its password hash.
+func (s *UserStore) Lookup(name string) (User, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	users, err := s.load()
-	return err == nil && users[name].Owner && !users[name].MustChangePassword
+	if err != nil {
+		return User{}, err
+	}
+	u, ok := users[name]
+	if !ok {
+		return User{}, ErrUserNotFound
+	}
+	u.PasswordHash = ""
+	return u, nil
+}
+
+func (s *UserStore) IsOwner(name string) bool {
+	u, err := s.Lookup(name)
+	return err == nil && u.Owner && !u.MustChangePassword
 }
 
 func (s *UserStore) load() (map[string]User, error) {
@@ -130,7 +146,7 @@ func (s *UserStore) Create(name, password string, mustChangePassword bool) error
 	if err != nil {
 		return err
 	}
-	users[name] = User{Name: name, Owner: len(users) == 0 && !mustChangePassword, PasswordHash: hash, MustChangePassword: mustChangePassword}
+	users[name] = User{SessionVersion: rand.Text(), Name: name, Owner: len(users) == 0 && !mustChangePassword, PasswordHash: hash, MustChangePassword: mustChangePassword}
 	return s.save(users)
 }
 
@@ -144,6 +160,7 @@ func (s *UserStore) List() ([]User, error) {
 	out := make([]User, 0, len(users))
 	for _, u := range users {
 		u.PasswordHash = "" // never leak hashes to callers
+		u.SessionVersion = ""
 		out = append(out, u)
 	}
 	return out, nil
@@ -179,6 +196,7 @@ func (s *UserStore) SetPassword(name, password string, mustChangePassword bool) 
 		return err
 	}
 	u.PasswordHash = hash
+	u.SessionVersion = rand.Text()
 	u.MustChangePassword = mustChangePassword
 	users[name] = u
 	return s.save(users)

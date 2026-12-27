@@ -6,15 +6,17 @@ import { computed } from 'vue'
 const props = defineProps<{
   peer?: Peer | null
   isController?: boolean
+  stale?: boolean
 }>()
 
 const status = computed(() => {
-  const cls = peerStatus(props.peer, props.isController)
+  const cls = peerStatus(props.peer, props.isController, props.stale)
   if (cls === 'controller') return { label: t('Controller'), cls }
+  if (cls === 'unknown') return { label: t('No data'), cls }
   if (cls === 'offline') return { label: t('Offline'), cls }
   if (cls === 'relay') return { label: t('Relay'), cls }
   const ms = props.peer?.latency
-  return { label: ms == null ? t('Online') : t('Online') + ' · ' + ms + ' ' + t('ms'), cls }
+  return { label: typeof ms !== 'number' || ms < 0 ? t('Online') : t('Online') + ' · ' + ms + ' ' + t('ms'), cls }
 })
 </script>
 
@@ -43,5 +45,6 @@ const status = computed(() => {
 .online { background: var(--zp-online-bg); color: var(--zp-online-text); }
 .relay { background: var(--zp-relay-bg); color: var(--zp-relay-text); }
 .offline { background: var(--zp-offline-bg); color: var(--zp-offline-text); }
+.unknown { background: var(--zp-bg); color: var(--zp-text-muted) }
 .controller { background: var(--zp-controller-bg); color: var(--zp-controller-text); }
 </style>

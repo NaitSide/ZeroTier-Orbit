@@ -19,14 +19,12 @@ const sessionTTL = 7 * 24 * time.Hour
 
 type sessionClaims struct {
 	User    string `json:"user"`
+	Version string `json:"v,omitempty"`
 	Expires int64  `json:"exp"`
 }
 
-// SessionSigner issues and verifies stateless, HMAC-signed session
-// tokens. There is no server-side session table to manage or get out
-// of sync: the cookie itself is the session, so a restart of ztpanel
-// never logs anyone out, and revocation is simply "rotate the key" or
-// "wait for expiry".
+// SessionSigner signs stateless cookies. A password change or a new account
+// with the same name invalidates the previous account's session version.
 type SessionSigner struct {
 	key []byte
 }
@@ -53,9 +51,9 @@ func loadOrCreateKey(path string) ([]byte, error) {
 	return key, nil
 }
 
-func (s *SessionSigner) Issue(username string) (string, time.Time) {
+func (s *SessionSigner) Issue(user User) (string, time.Time) {
 	expires := time.Now().Add(sessionTTL)
-	claims := sessionClaims{User: username, Expires: expires.Unix()}
+	claims := sessionClaims{User: user.Name, Version: user.SessionVersion, Expires: expires.Unix()}
 	payload, _ := json.Marshal(claims)
 
 	payloadB64 := base64.RawURLEncoding.EncodeToString(payload)
@@ -63,29 +61,29 @@ func (s *SessionSigner) Issue(username string) (string, time.Time) {
 	return payloadB64 + "." + sig, expires
 }
 
-func (s *SessionSigner) Verify(token string) (string, error) {
+func (s *SessionSigner) Verify(token string) (sessionClaims, error) {
 	parts := strings.SplitN(token, ".", 2)
 	if len(parts) != 2 {
-		return "", ErrSessionInvalid
+		return sessionClaims{}, ErrSessionInvalid
 	}
 	payloadB64, sig := parts[0], parts[1]
 
 	if !hmac.Equal([]byte(sig), []byte(s.sign(payloadB64))) {
-		return "", ErrSessionInvalid
+		return sessionClaims{}, ErrSessionInvalid
 	}
 
 	payload, err := base64.RawURLEncoding.DecodeString(payloadB64)
 	if err != nil {
-		return "", ErrSessionInvalid
+		return sessionClaims{}, ErrSessionInvalid
 	}
 	var claims sessionClaims
 	if err := json.Unmarshal(payload, &claims); err != nil {
-		return "", ErrSessionInvalid
+		return sessionClaims{}, ErrSessionInvalid
 	}
 	if time.Now().Unix() > claims.Expires {
-		return "", ErrSessionInvalid
+		return sessionClaims{}, ErrSessionInvalid
 	}
-	return claims.User, nil
+	return claims, nil
 }
 
 func (s *SessionSigner) sign(data string) string {

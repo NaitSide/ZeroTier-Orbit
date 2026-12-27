@@ -25,7 +25,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.issueSessionCookie(w, r, user.Name)
+	s.issueSessionCookie(w, r, user)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"username": user.Name, "role": panelRole(user.Owner && !user.MustChangePassword), "version": orbitVersion,
 		"mustChangePassword": user.MustChangePassword,
@@ -34,8 +34,8 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 
 // issueSessionCookie is shared by handleLogin and handleSetup -- both
 // end with the caller holding a valid session.
-func (s *Server) issueSessionCookie(w http.ResponseWriter, r *http.Request, username string) {
-	token, expires := s.sessions.Issue(username)
+func (s *Server) issueSessionCookie(w http.ResponseWriter, r *http.Request, user authsvc.User) {
+	token, expires := s.sessions.Issue(user)
 	http.SetCookie(w, &http.Cookie{
 		Name:     sessionCookieName,
 		Value:    token,
@@ -80,7 +80,12 @@ func panelRole(owner bool) string {
 }
 
 func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"username": userFromContext(r), "role": panelRole(s.ownerSession(r)), "version": orbitVersion})
+	u := currentCaller(r)
+	body := map[string]any{"username": u.username, "role": panelRole(u.owner), "version": orbitVersion}
+	if u.mustChange {
+		body["mustChangePassword"] = true
+	}
+	writeJSON(w, http.StatusOK, body)
 }
 
 type changePasswordRequest struct {
@@ -98,6 +103,8 @@ func (s *Server) handleChangeOwnPassword(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
+	s.accountMu.Lock()
+	defer s.accountMu.Unlock()
 	username := userFromContext(r)
 
 	if _, err := s.users.Authenticate(username, req.CurrentPassword); err != nil {
@@ -112,6 +119,12 @@ func (s *Server) handleChangeOwnPassword(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusInternalServerError, "could not update password")
 		return
 	}
+	user, err := s.users.Lookup(username)
+	if err != nil {
+		writeError(w, 500, "could not load account")
+		return
+	}
+	s.issueSessionCookie(w, r, user)
 	writeJSON(w, http.StatusOK, nil)
 }
 
@@ -137,6 +150,18 @@ func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.Name == "" || len(req.Password) < 8 {
 		writeError(w, http.StatusBadRequest, "name is required and password must be at least 8 characters")
+		return
+	}
+	s.accountMu.Lock()
+	defer s.accountMu.Unlock()
+	// Older installations may still have bindings for a deleted username.
+	if _, err := s.users.Lookup(req.Name); err == authsvc.ErrUserNotFound {
+		if err := s.clearUserAccess(req.Name); err != nil {
+			writeError(w, 500, "could not clear previous account access")
+			return
+		}
+	} else if err != nil {
+		writeError(w, 500, "could not read account")
 		return
 	}
 	err := s.users.Create(req.Name, req.Password, true)
@@ -176,6 +201,16 @@ func (s *Server) handleSetUserPassword(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "password must be at least 8 characters")
 		return
 	}
+	s.accountMu.Lock()
+	defer s.accountMu.Unlock()
+	if _, err := s.users.Lookup(name); err != nil {
+		writeError(w, 404, "user not found")
+		return
+	}
+	if err := s.tokens.RevokeAll(name); err != nil {
+		writeError(w, 500, "could not revoke tokens")
+		return
+	}
 	if err := s.users.SetPassword(name, req.Password, req.MustChangePassword); err != nil {
 		writeError(w, http.StatusNotFound, "user not found")
 		return
@@ -194,10 +229,27 @@ func (s *Server) handleDeleteUser(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "you may not delete your own account")
 		return
 	}
+	s.accountMu.Lock()
+	defer s.accountMu.Unlock()
+	if _, err := s.users.Lookup(name); err != nil {
+		writeError(w, 404, "user not found")
+		return
+	}
+	if err := s.clearUserAccess(name); err != nil {
+		writeError(w, 500, "could not remove account access")
+		return
+	}
 	if err := s.users.Delete(name); err != nil {
 		writeError(w, http.StatusNotFound, "user not found")
 		return
 	}
 	s.audit.Record(userFromContext(r), "deleted panel user", name, "")
 	writeJSON(w, http.StatusOK, nil)
+}
+
+func (s *Server) clearUserAccess(username string) error {
+	if err := s.tokens.RevokeAll(username); err != nil {
+		return err
+	}
+	return s.orgs.RemoveUser(username)
 }

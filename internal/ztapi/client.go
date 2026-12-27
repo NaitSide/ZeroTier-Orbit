@@ -11,6 +11,7 @@ package ztapi
 
 import (
 	"bytes"
+	"context"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -32,11 +33,19 @@ func New(baseURL, authTokenPath string) (*Client, error) {
 	if err != nil {
 		return nil, fmt.Errorf("reading zerotier authtoken: %w", err)
 	}
+	// Reuse idle loopback connections for concurrent member reads.
+	var transport http.RoundTripper = http.DefaultTransport
+	if standard, ok := transport.(*http.Transport); ok {
+		local := standard.Clone()
+		local.MaxIdleConnsPerHost = 4
+		transport = local
+	}
 	return &Client{
 		baseURL:   strings.TrimRight(baseURL, "/"),
 		authToken: token,
 		httpClient: &http.Client{
-			Timeout: 10 * time.Second,
+			Timeout:   10 * time.Second,
+			Transport: transport,
 		},
 	}, nil
 }
@@ -50,6 +59,10 @@ func readAuthToken(path string) (string, error) {
 }
 
 func (c *Client) do(method, path string, body any, out any) error {
+	return c.doContext(context.Background(), method, path, body, out)
+}
+
+func (c *Client) doContext(ctx context.Context, method, path string, body any, out any) error {
 	var reqBody io.Reader
 	if body != nil {
 		b, err := json.Marshal(body)
@@ -59,7 +72,7 @@ func (c *Client) do(method, path string, body any, out any) error {
 		reqBody = bytes.NewReader(b)
 	}
 
-	req, err := http.NewRequest(method, c.baseURL+path, reqBody)
+	req, err := http.NewRequestWithContext(ctx, method, c.baseURL+path, reqBody)
 	if err != nil {
 		return err
 	}
@@ -150,14 +163,22 @@ func (c *Client) DeleteNetwork(id string) error {
 }
 
 func (c *Client) ListMemberIDs(networkID string) (map[string]any, error) {
+	return c.ListMemberIDsContext(context.Background(), networkID)
+}
+
+func (c *Client) ListMemberIDsContext(ctx context.Context, networkID string) (map[string]any, error) {
 	var out map[string]any
-	err := c.do(http.MethodGet, "/controller/network/"+networkID+"/member", nil, &out)
+	err := c.doContext(ctx, http.MethodGet, "/controller/network/"+networkID+"/member", nil, &out)
 	return out, err
 }
 
 func (c *Client) GetMember(networkID, memberID string) (map[string]any, error) {
+	return c.GetMemberContext(context.Background(), networkID, memberID)
+}
+
+func (c *Client) GetMemberContext(ctx context.Context, networkID, memberID string) (map[string]any, error) {
 	var out map[string]any
-	err := c.do(http.MethodGet, "/controller/network/"+networkID+"/member/"+memberID, nil, &out)
+	err := c.doContext(ctx, http.MethodGet, "/controller/network/"+networkID+"/member/"+memberID, nil, &out)
 	return out, err
 }
 
@@ -174,7 +195,11 @@ func (c *Client) DeleteMember(networkID, memberID string) error {
 // Peers returns live peer info (online status, latency, paths) keyed
 // by ZeroTier address, as reported by `GET /peer`.
 func (c *Client) Peers() ([]map[string]any, error) {
+	return c.PeersContext(context.Background())
+}
+
+func (c *Client) PeersContext(ctx context.Context) ([]map[string]any, error) {
 	var out []map[string]any
-	err := c.do(http.MethodGet, "/peer", nil, &out)
+	err := c.doContext(ctx, http.MethodGet, "/peer", nil, &out)
 	return out, err
 }

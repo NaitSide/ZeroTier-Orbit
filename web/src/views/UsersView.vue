@@ -1,7 +1,5 @@
 <script setup lang="ts">
 import Skeleton from 'primevue/skeleton'
-import { isAxiosError } from 'axios'
-import { useRouter } from 'vue-router'
 import { t } from '../i18n'
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { useToast } from 'primevue/usetoast'
@@ -13,7 +11,8 @@ import Column from 'primevue/column'
 import Button from 'primevue/button'
 import Dialog from 'primevue/dialog'
 import InputText from 'primevue/inputtext'
-import Password from 'primevue/password'
+import { KeySquare } from '@lucide/vue'
+import PasswordField from '../components/PasswordField.vue'
 import Checkbox from 'primevue/checkbox'
 import Tag from 'primevue/tag'
 
@@ -22,7 +21,6 @@ interface PanelUser {
   mustChangePassword: boolean
 }
 
-const router = useRouter()
 const requests = new AbortController()
 onBeforeUnmount(() => requests.abort())
 const toast = useToast()
@@ -50,12 +48,7 @@ async function load() {
     users.value = data
   } catch (err) {
     if (requests.signal.aborted || !auth.isAuthenticated) return
-    if (isAxiosError(err) && err.response?.status === 401) {
-      auth.username = null
-      await router.replace({ name: 'login', query: { redirect: router.currentRoute.value.fullPath } })
-      return
-    }
-    toast.add({ severity: 'error', summary: t('Could not load users'), detail: errorMessage(err), life: 5000 })
+    toast.add({ severity: 'error', summary: t('Could not load users'), detail: t(errorMessage(err)), life: 5000 })
   } finally {
     loading.value = false
   }
@@ -70,9 +63,9 @@ async function createUser() {
     newName.value = ''
     newPassword.value = ''
     await load()
-    toast.add({ severity: 'success', summary: 'User created', life: 3000 })
+    toast.add({ severity: 'success', summary: t('User created'), life: 3000 })
   } catch (err) {
-    toast.add({ severity: 'error', summary: 'Could not create user', detail: errorMessage(err), life: 5000 })
+    toast.add({ severity: 'error', summary: t('Could not create user'), detail: t(errorMessage(err)), life: 5000 })
   } finally {
     creating.value = false
   }
@@ -89,14 +82,15 @@ async function submitReset() {
   if (!resetTarget.value) return
   resetting.value = true
   try {
-    await api.post(`/users/${resetTarget.value.name}/password`, {
+    await api.post(`/users/${encodeURIComponent(resetTarget.value.name)}/password`, {
       password: resetPassword.value,
       mustChangePassword: resetForceChange.value,
     })
     resetOpen.value = false
-    toast.add({ severity: 'success', summary: 'Password updated', life: 3000 })
+    await load()
+    toast.add({ severity: 'success', summary: t('Password updated'), life: 3000 })
   } catch (err) {
-    toast.add({ severity: 'error', summary: 'Could not set password', detail: errorMessage(err), life: 5000 })
+    toast.add({ severity: 'error', summary: t('Could not set password'), detail: t(errorMessage(err)), life: 5000 })
   } finally {
     resetting.value = false
   }
@@ -104,18 +98,18 @@ async function submitReset() {
 
 function confirmDelete(user: PanelUser) {
   confirm.require({
-    message: `Delete user "${user.name}"? This cannot be undone.`,
-    header: 'Delete user',
+    message: t('Delete user “{name}”? This cannot be undone.').replace('{name}', () => user.name),
+    header: t('Delete user'),
     icon: 'pi pi-exclamation-triangle',
-    acceptProps: { severity: 'danger', label: 'Delete' },
-    rejectProps: { severity: 'secondary', outlined: true, label: 'Cancel' },
+    acceptProps: { severity: 'danger', label: t('Delete') },
+    rejectProps: { severity: 'secondary', outlined: true, label: t('Cancel') },
     accept: async () => {
       try {
-        await api.delete(`/users/${user.name}`)
+        await api.delete(`/users/${encodeURIComponent(user.name)}`)
         await load()
-        toast.add({ severity: 'success', summary: 'User deleted', life: 3000 })
+        toast.add({ severity: 'success', summary: t('User deleted'), life: 3000 })
       } catch (err) {
-        toast.add({ severity: 'error', summary: 'Could not delete user', detail: errorMessage(err), life: 5000 })
+        toast.add({ severity: 'error', summary: t('Could not delete user'), detail: t(errorMessage(err)), life: 5000 })
       }
     },
   })
@@ -126,10 +120,10 @@ function confirmDelete(user: PanelUser) {
   <div class="zp-page">
     <div class="zp-page-header">
       <div>
-        <h1>Users</h1>
-        <p class="zp-page-subtitle">Who can sign in to Orbit</p>
+        <h1>{{ t('Panel users') }}</h1>
+        <p class="zp-page-subtitle">{{ t('Add a user to an organization to share its networks.') }}</p>
       </div>
-      <Button label="Add user" icon="pi pi-plus" @click="createOpen = true" />
+      <Button :label="t('Add user')" icon="pi pi-plus" @click="createOpen = true" />
     </div>
 
     <div class="zp-card" style="padding: 0">
@@ -137,22 +131,29 @@ function confirmDelete(user: PanelUser) {
         <Skeleton height="2.4rem" />
       </div>
       <DataTable v-else :value="users" :aria-busy="loading">
-        <Column field="name" header="Username" />
-        <Column header="Status">
+        <template #empty>{{ t('No users found.') }}</template>
+        <Column field="name" :header="t('Username')" />
+        <Column :header="t('Role')">
+          <template #body="{ data }">{{ data.name === auth.username ? t('Owner') : t('View only') }}</template>
+        </Column>
+        <Column :header="t('Status')">
           <template #body="{ data }">
-            <Tag v-if="data.mustChangePassword" severity="warn" value="Must change password" />
-            <Tag v-else severity="success" value="Active" />
+            <Tag v-if="data.mustChangePassword" severity="warn" :value="t('Must change password')" />
+            <Tag v-else severity="success" :value="t('Active')" />
           </template>
         </Column>
         <Column v-if="auth.owner" header="" style="width: 120px">
           <template #body="{ data }">
-            <Button :disabled="data.name === auth.username" icon="pi pi-key" text rounded aria-label="Reset password" @click="openReset(data)" />
+            <Button :disabled="data.name === auth.username" text rounded
+              :aria-label="t('Set password')" :title="t('Set password')" @click="openReset(data)">
+              <template #icon><KeySquare :size="19" aria-hidden="true" /></template>
+            </Button>
             <Button
               icon="pi pi-trash"
               severity="danger"
               text
               rounded
-              aria-label="Delete user"
+              :aria-label="t('Delete user')" :title="t('Delete user')"
               :disabled="data.name === auth.username"
               @click="confirmDelete(data)"
             />
@@ -161,35 +162,37 @@ function confirmDelete(user: PanelUser) {
       </DataTable>
     </div>
 
-    <Dialog v-model:visible="createOpen" header="Add user" modal style="width: 420px">
+    <Dialog v-model:visible="createOpen" @hide="newPassword = ''" :header="t('Add user')" modal
+      style="width: min(420px, 94vw)" :close-button-props="{ 'aria-label': t('Close') }">
       <div class="zp-field">
-        <label for="newUserName">Username</label>
-        <InputText id="newUserName" v-model="newName" fluid autofocus />
+        <label for="newUserName">{{ t('Username') }}</label>
+        <InputText id="newUserName" v-model="newName" autocomplete="username" fluid autofocus />
       </div>
       <div class="zp-field">
-        <label for="newUserPassword">Initial password</label>
-        <Password id="newUserPassword" v-model="newPassword" :feedback="false" toggle-mask fluid />
-        <small>They'll be asked to change it on first login.</small>
+        <label for="newUserPassword">{{ t('Initial password') }}</label>
+        <PasswordField input-id="newUserPassword" v-model="newPassword" autocomplete="new-password" />
+        <small>{{ t('The user will need to change this password at first sign-in.') }}</small>
       </div>
       <div class="zp-row" style="justify-content: flex-end; margin-top: 10px">
-        <Button label="Cancel" severity="secondary" outlined @click="createOpen = false" />
-        <Button label="Create" :loading="creating" @click="createUser" />
+        <Button :label="t('Cancel')" severity="secondary" outlined @click="createOpen = false" />
+        <Button :label="t('Create')" :loading="creating" @click="createUser" />
       </div>
     </Dialog>
 
-    <Dialog v-model:visible="resetOpen" header="Set password" modal style="width: 420px">
-      <p class="zp-page-subtitle" style="margin-top: 0">For user {{ resetTarget?.name }}</p>
+    <Dialog v-model:visible="resetOpen" @hide="resetPassword = ''" :header="t('Set password')" modal
+      style="width: min(420px, 94vw)" :close-button-props="{ 'aria-label': t('Close') }">
+      <p class="zp-page-subtitle" style="margin-top: 0">{{ t('Username') }} · {{ resetTarget?.name }}</p>
       <div class="zp-field">
-        <label for="resetPassword">New password</label>
-        <Password id="resetPassword" v-model="resetPassword" :feedback="false" toggle-mask fluid />
+        <label for="resetPassword">{{ t('New password') }}</label>
+        <PasswordField input-id="resetPassword" v-model="resetPassword" autocomplete="new-password" />
       </div>
       <div class="zp-row">
         <Checkbox v-model="resetForceChange" binary input-id="forceChange" />
-        <label for="forceChange">Require password change on next login</label>
+        <label for="forceChange">{{ t('Require password change on next login') }}</label>
       </div>
       <div class="zp-row" style="justify-content: flex-end; margin-top: 14px">
-        <Button label="Cancel" severity="secondary" outlined @click="resetOpen = false" />
-        <Button label="Save" :loading="resetting" @click="submitReset" />
+        <Button :label="t('Cancel')" severity="secondary" outlined @click="resetOpen = false" />
+        <Button :label="t('Save')" :loading="resetting" @click="submitReset" />
       </div>
     </Dialog>
   </div>

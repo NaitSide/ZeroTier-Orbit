@@ -49,10 +49,10 @@ func TestWizardAllocation(t *testing.T) {
 			t.Fatal(key, res.StatusCode)
 		}
 	}
-	if _, err := mcpCreateNetwork(e.server, "owner", map[string]any{"subnet": "10.0.77.0/24"}); err != errOverlap {
+	if _, err := mcpCreateNetwork(e.server, caller{username: "owner", owner: true}, map[string]any{"subnet": "10.0.77.0/24"}); err != errOverlap {
 		t.Fatal(err)
 	}
-	if _, err := mcpUpdateNetwork(e.server, "owner", map[string]any{"network_id": second["nwid"], "fields": map[string]any{"routes": first["routes"]}}); err != errOverlap {
+	if _, err := mcpUpdateNetwork(e.server, caller{username: "owner", owner: true}, map[string]any{"network_id": second["nwid"], "fields": map[string]any{"routes": first["routes"]}}); err != errOverlap {
 		t.Fatal(err)
 	}
 	if len(e.controller.networks) != 2 {
@@ -93,7 +93,7 @@ func TestGatewayRequiresOwnerAndPassword(t *testing.T) {
 	}
 	body["action"] = "run"
 	check(doJSONWithHeaders(t, owner, "POST", url, body, headers), 400)
-	if _, err := e.server.handleToolCall(json.RawMessage(`{"name":"enable_gateway"}`), "owner", false); err == nil {
+	if _, err := e.server.handleToolCall(json.RawMessage(`{"name":"enable_gateway"}`), caller{username: "owner", owner: true}); err == nil {
 		t.Fatal("gateway exposed through MCP")
 	}
 }
@@ -152,7 +152,7 @@ func TestGatewaySocketAndNetworkLock(t *testing.T) {
 		suffix string
 		want   int
 	}{
-		{owner, "", 409}, {owner, "/members/abcdeabcde", 409}, {owner, "/members/0000000001", 200}, {other, "/members/0000000002", 409},
+		{owner, "", 409}, {owner, "/members/abcdeabcde", 409}, {owner, "/members/0000000001", 200}, {other, "/members/0000000002", 403},
 	} {
 		r := doJSON(t, tc.client, "PATCH", url+tc.suffix, map[string]any{"authorized": true})
 		r.Body.Close()
@@ -160,7 +160,7 @@ func TestGatewaySocketAndNetworkLock(t *testing.T) {
 			t.Fatal(tc.suffix, r.StatusCode)
 		}
 	}
-	response, rpcErr := e.server.handleToolCall(json.RawMessage(`{"name":"update_network","arguments":{"network_id":"abcdeabcde000001","fields":{"private":false}}}`), "owner", false)
+	response, rpcErr := e.server.handleToolCall(json.RawMessage(`{"name":"update_network","arguments":{"network_id":"abcdeabcde000001","fields":{"private":false}}}`), caller{username: "owner", owner: true})
 	if rpcErr != nil || response.(map[string]any)["isError"] != true {
 		t.Fatal(response, rpcErr)
 	}

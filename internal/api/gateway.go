@@ -10,15 +10,15 @@ import (
 	"time"
 )
 
-const orbitVersion = "0.1.20"
+const orbitVersion = "0.1.21"
 
 var networkIDPattern = regexp.MustCompile("^[0-9a-f]{16}$")
 var memberIDPattern = regexp.MustCompile("^[0-9a-f]{10}$")
 var errGatewayUnavailable = errors.New("Gateway service unavailable. Check the host and refresh.")
 
 func (s *Server) ownerSession(r *http.Request) bool {
-	_, bearer := bearerToken(r)
-	return !bearer && s.users.IsOwner(userFromContext(r))
+	u := currentCaller(r)
+	return u.owner && !u.bearer
 }
 
 type gatewayState struct {
@@ -57,11 +57,11 @@ func (s *Server) gateway(action, network string) (gatewayState, error) {
 // Network writes and gateway transitions share a lock. A generic API token or
 // MCP client must not alter an active gateway or authorize new users on it.
 func (s *Server) mayWrite(id, member string, owner bool) error {
-	if s.gatewaySocket == "" {
-		return nil
-	}
 	if !networkIDPattern.MatchString(id) || member != "" && !memberIDPattern.MatchString(member) {
 		return errors.New("Invalid network or member ID.")
+	}
+	if s.gatewaySocket == "" {
+		return nil
 	}
 	state, err := s.gateway("guard", "")
 	if err != nil {

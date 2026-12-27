@@ -2,11 +2,14 @@ package ztapi
 
 import (
 	"encoding/json"
+	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func newTestClient(t *testing.T, handler http.HandlerFunc) *Client {
@@ -197,5 +200,50 @@ func TestErrorOnNonOKStatus(t *testing.T) {
 	}
 	if apiErr.Error() == "" {
 		t.Error("APIError.Error() returned an empty string")
+	}
+}
+
+func TestControllerFailures(t *testing.T) {
+	t.Run("timeout", func(t *testing.T) {
+		c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+			select {
+			case <-r.Context().Done():
+			case <-time.After(2 * time.Second):
+				t.Error("timed out request was not cancelled")
+			}
+		})
+		c.httpClient.Timeout = 100 * time.Millisecond
+		got, err := c.Status()
+		var timeout net.Error
+		if got != nil || !errors.As(err, &timeout) || !timeout.Timeout() {
+			t.Fatalf("want timeout and no status, got %v, %v", got, err)
+		}
+	})
+
+	t.Run("unavailable", func(t *testing.T) {
+		server := httptest.NewServer(http.NotFoundHandler())
+		server.Close()
+		c := &Client{baseURL: server.URL, httpClient: &http.Client{Timeout: 4 * time.Second}}
+		got, err := c.Status()
+		var failure *net.OpError
+		if got != nil || !errors.As(err, &failure) || failure.Op != "dial" {
+			t.Fatalf("want connection failure and no status, got %v, %v", got, err)
+		}
+	})
+
+	for _, code := range []int{http.StatusUnauthorized, http.StatusForbidden, http.StatusServiceUnavailable} {
+		t.Run(http.StatusText(code), func(t *testing.T) {
+			c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/peer" || r.Header.Get("X-ZT1-Auth") != "secret-token" {
+					t.Error("unexpected peer request or controller authorization header")
+				}
+				http.Error(w, http.StatusText(code), code)
+			})
+			peers, err := c.Peers()
+			var failure *APIError
+			if peers != nil || !errors.As(err, &failure) || failure.Status != code {
+				t.Fatalf("want APIError %d and no peers, got %v, %v", code, peers, err)
+			}
+		})
 	}
 }

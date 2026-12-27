@@ -167,6 +167,26 @@ func (s *Store) Revoke(id, username string) error {
 	return ErrNotFound
 }
 
+// RevokeAll prevents a later account with the same login from inheriting tokens.
+func (s *Store) RevokeAll(username string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	st, err := s.load()
+	if err != nil {
+		return err
+	}
+	before := len(st.Tokens)
+	for hash, token := range st.Tokens {
+		if token.Username == username {
+			delete(st.Tokens, hash)
+		}
+	}
+	if len(st.Tokens) == before {
+		return nil
+	}
+	return s.save(st)
+}
+
 // Authenticate verifies a presented token and, on success, returns
 // the username it was issued to and whether it is read-only, and
 // records the hit as its last use.

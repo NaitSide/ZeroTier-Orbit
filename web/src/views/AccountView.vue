@@ -21,6 +21,6 @@ const auth = useAuthStore()
       <PasswordForm prefix="profile-" />
     </div>
 
-    <ApiTokens />
+    <ApiTokens v-if="auth.owner" />
   </div>
 </template>

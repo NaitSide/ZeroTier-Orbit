@@ -58,8 +58,8 @@ function profile() {
         </template>
         <template v-else-if="active === 'Security'">
           <PasswordForm prefix="security-" />
-          <p>{{ t('Manage API tokens in your profile.') }}</p>
-          <Button text icon="pi pi-user" :label="t('Open profile')" @click="profile" />
+          <p v-if="auth.owner">{{ t('Manage API tokens in your profile.') }}</p>
+          <Button v-if="auth.owner" text icon="pi pi-user" :label="t('Open profile')" @click="profile" />
         </template>
         <GatewaySettings v-else-if="active === 'Internet gateway' && auth.owner" @busy="busy = $event" />
         <template v-else>

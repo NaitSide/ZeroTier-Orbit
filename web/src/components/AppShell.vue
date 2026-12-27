@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import OrbitSettings from './OrbitSettings.vue'
 import { t } from '../i18n'
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
 import { useOrgsStore } from '../stores/orgs'
@@ -18,7 +18,9 @@ const userMenu = ref()
 const settingsOpen = ref(false)
 const sidebarOpen = ref(false)
 
-onMounted(() => orgs.load())
+watch(() => auth.mustChangePassword, required => {
+  if (!required && route.name !== 'networks') void orgs.load(true).catch(() => { /* The networks page offers retry. */ })
+}, { immediate: true })
 
 // Close the mobile drawer whenever navigation happens, so tapping a
 // nav link doesn't leave it hanging open over the new page.
@@ -87,7 +89,7 @@ async function createOrganization() {
         </button>
       </div>
 
-      <div class="sidebar-nav">
+      <div v-if="!auth.mustChangePassword" class="sidebar-nav">
         <nav class="nav-section">
           <p class="nav-label">{{ t('General') }}</p>
           <router-link to="/" class="nav-link">
@@ -98,7 +100,7 @@ async function createOrganization() {
         <nav class="nav-section">
           <div class="nav-label-row">
             <p class="nav-label">{{ t('Organizations') }}</p>
-            <button class="nav-add" type="button" :aria-label="t('New organization')" @click="createOrgOpen = true">
+            <button v-if="auth.owner" class="nav-add" type="button" :aria-label="t('New organization')" @click="createOrgOpen = true">
               <i class="pi pi-plus" />
             </button>
           </div>
@@ -113,7 +115,7 @@ async function createOrganization() {
           <p v-if="orgs.loaded && orgs.organizations.length === 0" class="nav-empty">{{ t('No organizations yet') }}</p>
         </nav>
 
-        <nav class="nav-section">
+        <nav v-if="auth.owner" class="nav-section">
           <p class="nav-label">{{ t('Admin') }}</p>
           <router-link to="/users" class="nav-link">
             <i class="pi pi-users" /><span>{{ t('Panel users') }}</span>
@@ -142,7 +144,7 @@ async function createOrganization() {
       <slot />
     </main>
 
-    <Dialog v-model:visible="createOrgOpen" :header="t('New organization')" modal :style="{ width: 'min(420px, 92vw)' }">
+    <Dialog v-if="auth.owner" v-model:visible="createOrgOpen" :header="t('New organization')" modal :style="{ width: 'min(420px, 92vw)' }">
       <div class="zp-field">
         <label for="newOrgName">{{ t('Name') }}</label>
         <InputText id="newOrgName" v-model="newOrgName" fluid autofocus @keyup.enter="createOrganization" />

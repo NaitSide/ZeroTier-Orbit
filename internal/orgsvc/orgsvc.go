@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"slices"
 	"sync"
 	"time"
 )
@@ -39,10 +40,7 @@ type Organization struct {
 	Name      string    `json:"name"`
 	CreatedAt time.Time `json:"createdAt"`
 	Members   []Member  `json:"members"`
-	// NetworkIDs are ZeroTier network IDs assigned to this
-	// organization. A network not listed in any organization is
-	// "personal" -- visible to every ztpanel user, same as before
-	// organizations existed.
+	// Unassigned networks are personal to the panel owner.
 	NetworkIDs []string `json:"networkIds"`
 }
 
@@ -90,6 +88,11 @@ func (s *Store) save(st store) error {
 
 // ListForUser returns every organization the given user belongs to.
 func (s *Store) ListForUser(username string) ([]*Organization, error) {
+	return s.Visible(username, false)
+}
+
+// Visible includes legacy organizations without adding the owner to their member lists.
+func (s *Store) Visible(username string, owner bool) ([]*Organization, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	st, err := s.load()
@@ -98,7 +101,7 @@ func (s *Store) ListForUser(username string) ([]*Organization, error) {
 	}
 	out := []*Organization{}
 	for _, org := range st.Organizations {
-		if memberRole(org, username) != "" {
+		if owner || org.HasMember(username) {
 			out = append(out, org)
 		}
 	}
@@ -157,9 +160,48 @@ func (s *Store) Delete(id string) error {
 	return s.save(st)
 }
 
-// AddMember adds a user to an organization. Only an existing admin of
-// that organization may call this (enforced by the caller, which
-// knows the acting user).
+// HasMember treats both legacy roles as membership. Only a panel owner can manage an organization.
+func (org *Organization) HasMember(username string) bool {
+	role := memberRole(org, username)
+	return role == RoleUser || role == RoleAdmin
+}
+
+// CanViewNetwork checks both the binding and membership in the same snapshot.
+func (s *Store) CanViewNetwork(username, networkID string) (bool, error) {
+	orgs, err := s.ListForUser(username)
+	if err != nil {
+		return false, err
+	}
+	for _, org := range orgs {
+		if slices.Contains(org.NetworkIDs, networkID) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// RemoveUser drops only account memberships, leaving all network bindings intact.
+func (s *Store) RemoveUser(username string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	st, err := s.load()
+	if err != nil {
+		return err
+	}
+	changed := false
+	for _, org := range st.Organizations {
+		before := len(org.Members)
+		org.Members = slices.DeleteFunc(org.Members, func(m Member) bool { return m.Username == username })
+		if len(org.Members) != before {
+			changed = true
+		}
+	}
+	if !changed {
+		return nil
+	}
+	return s.save(st)
+}
+
 func (s *Store) AddMember(orgID, username string, role Role) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -223,6 +265,22 @@ func (s *Store) AssignNetwork(orgID, networkID string) error {
 	return s.save(st)
 }
 
+// UnassignFrom verifies the original organization and updates it under one lock.
+func (s *Store) UnassignFrom(orgID, networkID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	st, err := s.load()
+	if err != nil {
+		return err
+	}
+	org, ok := st.Organizations[orgID]
+	if !ok || !slices.Contains(org.NetworkIDs, networkID) {
+		return ErrNotFound
+	}
+	org.NetworkIDs = removeString(org.NetworkIDs, networkID)
+	return s.save(st)
+}
+
 // UnassignNetwork removes a network from whichever organization it
 // belongs to, making it personal/ungrouped again.
 func (s *Store) UnassignNetwork(networkID string) error {
@@ -232,8 +290,15 @@ func (s *Store) UnassignNetwork(networkID string) error {
 	if err != nil {
 		return err
 	}
+	changed := false
 	for _, org := range st.Organizations {
-		org.NetworkIDs = removeString(org.NetworkIDs, networkID)
+		if slices.Contains(org.NetworkIDs, networkID) {
+			org.NetworkIDs = removeString(org.NetworkIDs, networkID)
+			changed = true
+		}
+	}
+	if !changed {
+		return nil
 	}
 	return s.save(st)
 }

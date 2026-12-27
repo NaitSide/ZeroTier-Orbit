@@ -7,13 +7,39 @@ export const masks = Array.from({ length: 15 }, (_, i) => {
   return { bits, label: dotted(2 ** 32 - 2 ** (32 - bits)) + ' (/' + bits + ')' }
 })
 
-export function subnetPlan(address: string, prefix: number) {
+function ipv4(address: string) {
   const parts = address?.trim().split('.')
   if (parts?.length !== 4 || parts.some(x => !/^(0|[1-9][0-9]{0,2})$/.test(x) || +x > 255)) return
-  const [a, b] = parts.map(Number)
-  if (!(a === 10 || (a === 172 && b! >= 16 && b! <= 31) || (a === 192 && b === 168))) return
+  return parts.reduce((sum, octet) => sum * 256 + Number(octet), 0)
+}
+
+export interface NetworkRoute {
+  target: string
+  via?: string | null
+}
+
+// Match direct routes in the controller inventory, including old 0.0.0.0 next hops.
+export function directSubnets(routes?: NetworkRoute[] | null) {
+  const subnets = new Set<string>()
+  for (const route of routes ?? []) {
+    if (!route || (route.via && route.via !== '0.0.0.0')) continue
+    const match = /^(\d+\.\d+\.\d+\.\d+)\/([1-9]|[12]\d|3[0-2])$/.exec(route.target)
+    if (!match) continue
+    const ip = ipv4(match[1]!)
+    if (ip === undefined) continue
+    const size = 2 ** (32 - Number(match[2]))
+    subnets.add(dotted(ip - ip % size) + '/' + match[2])
+  }
+  return [...subnets]
+}
+
+export function subnetPlan(address: string, prefix: number) {
+  const ip = ipv4(address)
+  if (ip === undefined) return
+  const a = ip >>> 24
+  const b = (ip >>> 16) & 255
+  if (!(a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168))) return
   const size = 2 ** (32 - prefix)
-  const ip = parts.reduce((sum, octet) => sum * 256 + Number(octet), 0)
   const base = ip - ip % size
   return {
     target: dotted(base) + '/' + prefix,

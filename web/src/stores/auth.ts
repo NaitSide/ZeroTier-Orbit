@@ -1,7 +1,9 @@
 import { defineStore } from 'pinia'
+import { useOrgsStore } from './orgs'
 import { api, errorMessage } from '../api/client'
 
 interface MeResponse {
+  mustChangePassword?: boolean
   version: string
   role: string
   username: string
@@ -28,6 +30,7 @@ export const useAuthStore = defineStore('auth', {
     async login(username: string, password: string) {
       try {
         const { data } = await api.post<LoginResponse>('/login', { username, password })
+        if (this.username !== data.username) useOrgsStore().clear()
         this.username = data.username
         this.owner = data.role === 'owner'
         this.version = data.version
@@ -45,25 +48,29 @@ export const useAuthStore = defineStore('auth', {
       try {
         await api.post('/logout')
       } finally {
-        this.username = null
-        this.owner = false
+        this.clearSession()
       }
+    },
+    clearSession() {
+      useOrgsStore().clear()
+      this.username = null
+      this.owner = false
+      this.mustChangePassword = false
+      this.version = ''
     },
     async checkSession() {
       try {
         const { data } = await api.get<MeResponse>('/me')
+        if (this.username !== data.username) useOrgsStore().clear()
         this.username = data.username
         this.owner = data.role === 'owner'
         this.version = data.version
+        this.mustChangePassword = !!data.mustChangePassword
       } catch {
-        this.username = null
-        this.owner = false
+        this.clearSession()
       } finally {
         this.checked = true
       }
-    },
-    clearMustChangePassword() {
-      this.mustChangePassword = false
     },
   },
 })

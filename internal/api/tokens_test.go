@@ -133,7 +133,7 @@ func TestRevokeTokenIsScopedToOwner(t *testing.T) {
 
 	stolen := doJSON(t, bob, "DELETE", env.url("/api/tokens/"+id), nil)
 	stolen.Body.Close()
-	if stolen.StatusCode != http.StatusNotFound {
-		t.Fatalf("bob revoking alice's token: status %d, want 404", stolen.StatusCode)
+	if stolen.StatusCode != http.StatusForbidden {
+		t.Fatalf("bob revoking alice's token: status %d, want 403", stolen.StatusCode)
 	}
 }

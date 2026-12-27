@@ -12,7 +12,7 @@ import { masks, subnetPlan } from './subnet'
 const props = defineProps<{ firstRun?: boolean; orgId?: string }>()
 const emit = defineEmits<{ close: []; created: [network: { nwid: string }] }>()
 const toast = useToast()
-const name = ref(t('New network'))
+const name = ref('orbit_net')
 const address = ref('')
 const prefix = ref(24)
 const loading = ref(true)

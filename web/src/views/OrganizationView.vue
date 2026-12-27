@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { organizationCounts, t } from '../i18n'
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useToast } from 'primevue/usetoast'
 import { useConfirm } from 'primevue/useconfirm'
 import ConfirmDialog from 'primevue/confirmdialog'
 import { api, errorMessage } from '../api/client'
 import { useAuthStore } from '../stores/auth'
+import { useOrgsStore, type OrgMember, type Organization } from '../stores/orgs'
+import { isAxiosError } from 'axios'
 import Tabs from 'primevue/tabs'
 import TabList from 'primevue/tablist'
 import Tab from 'primevue/tab'
@@ -19,20 +21,7 @@ import NetworkWizard from '../components/NetworkWizard.vue'
 import Tag from 'primevue/tag'
 import Dialog from 'primevue/dialog'
 import InputText from 'primevue/inputtext'
-import Select from 'primevue/select'
 import Skeleton from 'primevue/skeleton'
-
-interface OrgMember {
-  username: string
-  role: 'ADMIN' | 'USER'
-}
-
-interface Organization {
-  id: string
-  name: string
-  members: OrgMember[]
-  networkIds: string[]
-}
 
 interface NetworkSummary {
   nwid: string
@@ -50,14 +39,12 @@ const router = useRouter()
 const toast = useToast()
 const confirm = useConfirm()
 const auth = useAuthStore()
+const orgs = useOrgsStore()
 
 const org = ref<Organization | null>(null)
 const networks = ref<NetworkSummary[]>([])
 const loading = ref(true)
 const loadError = ref('')
-
-const myRole = computed(() => org.value?.members.find((m) => m.username === auth.username)?.role)
-const isAdmin = computed(() => myRole.value === 'ADMIN')
 
 async function load() {
   const { signal } = requests
@@ -72,7 +59,14 @@ async function load() {
     org.value = orgData
     networks.value = netData
   } catch (err) {
-    if (!signal.aborted) loadError.value = errorMessage(err, t('Could not load organization'))
+    if (signal.aborted) return
+    if (isAxiosError(err) && [403, 404].includes(err.response?.status ?? 0)) {
+      org.value = null
+      networks.value = []
+      orgs.clear()
+      void orgs.load().catch(() => { /* Keep inaccessible organizations out of the menu. */ })
+    }
+    loadError.value = t(errorMessage(err, 'Could not load organization'))
   } finally {
     loading.value = false
   }
@@ -104,25 +98,20 @@ function removeFromOrg(network: NetworkSummary) {
 // ---- Members ----
 const addMemberOpen = ref(false)
 const newMemberName = ref('')
-const newMemberRole = ref<'ADMIN' | 'USER'>('USER')
 const addingMember = ref(false)
-const roleOptions = [
-  { label: t('Admin'), value: 'ADMIN' },
-  { label: t('User'), value: 'USER' },
-]
 
 async function addMember() {
   if (!newMemberName.value) return
   addingMember.value = true
   try {
-    await api.post(`/organizations/${orgId}/members`, { username: newMemberName.value, role: newMemberRole.value })
+    await api.post(`/organizations/${orgId}/members`, { username: newMemberName.value })
     if (requests.signal.aborted) return
     addMemberOpen.value = false
     newMemberName.value = ''
     await load()
     toast.add({ severity: 'success', summary: t('Member added'), life: 3000 })
   } catch (err) {
-    if (!requests.signal.aborted) toast.add({ severity: 'error', summary: t('Could not add member'), detail: errorMessage(err), life: 5000 })
+    if (!requests.signal.aborted) toast.add({ severity: 'error', summary: t('Could not add member'), detail: t(errorMessage(err)), life: 5000 })
   } finally {
     addingMember.value = false
   }
@@ -137,7 +126,7 @@ function removeMember(member: OrgMember) {
     acceptProps: { severity: 'danger', label: t('Remove') },
     rejectProps: { severity: 'secondary', outlined: true, label: t('Cancel') },
     accept: async () => {
-      await api.delete(`/organizations/${orgId}/members/${member.username}`)
+      await api.delete(`/organizations/${orgId}/members/${encodeURIComponent(member.username)}`)
       await load()
     },
   })
@@ -161,20 +150,20 @@ function removeMember(member: OrgMember) {
       <div class="zp-page-header">
         <div>
           <h1>{{ org.name }}</h1>
-          <p class="zp-page-subtitle">{{ organizationCounts(org.members.length, networks.length) }}</p>
+          <p class="zp-page-subtitle">{{ auth.owner ? organizationCounts(org.members.length, networks.length) : t('View only') }}</p>
         </div>
       </div>
 
       <Tabs class="zp-section-tabs" value="networks">
         <TabList>
           <Tab value="networks">{{ t('Networks') }}</Tab>
-          <Tab value="members">{{ t('Members') }}</Tab>
+          <Tab v-if="auth.owner" value="members">{{ t('Members') }}</Tab>
         </TabList>
         <TabPanels>
           <TabPanel value="networks">
             <div class="zp-row-between" style="margin-bottom: 12px">
               <span />
-              <Button v-if="isAdmin" :label="t('Add network')" icon="pi pi-plus" size="small" @click="createNetOpen = true" />
+              <Button v-if="auth.owner" :label="t('Add network')" icon="pi pi-plus" size="small" @click="createNetOpen = true" />
             </div>
             <div class="zp-card" style="padding: 0">
               <div v-if="networks.length === 0" class="zp-empty">
@@ -192,7 +181,7 @@ function removeMember(member: OrgMember) {
                   </template>
                 </Column>
                 <Column field="memberCount" :header="t('Members')" />
-                <Column v-if="isAdmin" header="" style="width: 50px">
+                <Column v-if="auth.owner" header="" style="width: 50px">
                   <template #body="{ data }">
                     <Button icon="pi pi-times" text rounded :aria-label="t('Remove from organization')" @click.stop="removeFromOrg(data)" />
                   </template>
@@ -201,22 +190,23 @@ function removeMember(member: OrgMember) {
             </div>
           </TabPanel>
 
-          <TabPanel value="members">
+          <TabPanel v-if="auth.owner" value="members">
             <div class="zp-row-between" style="margin-bottom: 12px">
               <span />
-              <Button v-if="isAdmin" :label="t('Add member')" icon="pi pi-plus" size="small" @click="addMemberOpen = true" />
+              <Button v-if="auth.owner" :label="t('Add member')" icon="pi pi-plus" size="small" @click="addMemberOpen = true" />
             </div>
             <div class="zp-card" style="padding: 0">
               <DataTable :value="org.members">
                 <Column field="username" :header="t('Username')" />
                 <Column field="role" :header="t('Role')">
                   <template #body="{ data }">
-                    <Tag :severity="data.role === 'ADMIN' ? 'info' : 'secondary'" :value="data.role" />
+                    <Tag :severity="data.username === auth.username ? 'info' : 'secondary'"
+                      :value="data.username === auth.username ? t('Owner') : t('View only')" />
                   </template>
                 </Column>
-                <Column v-if="isAdmin" header="" style="width: 50px">
+                <Column v-if="auth.owner" header="" style="width: 50px">
                   <template #body="{ data }">
-                    <Button icon="pi pi-trash" severity="danger" text rounded :aria-label="t('Remove member')" @click="removeMember(data)" />
+                    <Button v-if="data.username !== auth.username" icon="pi pi-trash" severity="danger" text rounded :aria-label="t('Remove member')" @click="removeMember(data)" />
                   </template>
                 </Column>
               </DataTable>
@@ -226,17 +216,14 @@ function removeMember(member: OrgMember) {
       </Tabs>
     </template>
 
-    <NetworkWizard v-if="createNetOpen" :org-id="orgId" @close="createNetOpen = false" @created="openNetwork" />
+    <NetworkWizard v-if="auth.owner && createNetOpen" :org-id="orgId" @close="createNetOpen = false" @created="openNetwork" />
 
-    <Dialog v-model:visible="addMemberOpen" :header="t('Add member')" modal style="width: 420px">
+    <Dialog v-if="auth.owner" v-model:visible="addMemberOpen" :header="t('Add member')" modal style="width: 420px">
       <div class="zp-field">
         <label for="newMemberName">{{ t('Username') }}</label>
-        <InputText id="newMemberName" v-model="newMemberName" fluid autofocus placeholder="must already have an Orbit account" />
+        <InputText id="newMemberName" v-model="newMemberName" fluid autofocus :placeholder="t('Existing Orbit username')" />
       </div>
-      <div class="zp-field">
-        <label for="newMemberRole">{{ t('Role') }}</label>
-        <Select id="newMemberRole" v-model="newMemberRole" :options="roleOptions" option-label="label" option-value="value" fluid />
-      </div>
+      <p class="zp-page-subtitle">{{ t('This user can view the networks and devices in this organization.') }}</p>
       <div class="zp-row" style="justify-content: flex-end; margin-top: 10px">
         <Button :label="t('Cancel')" severity="secondary" outlined @click="addMemberOpen = false" />
         <Button :label="t('Add')" :loading="addingMember" @click="addMember" />

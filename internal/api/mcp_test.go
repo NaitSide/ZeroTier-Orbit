@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"testing"
+
+	"github.com/antonio-damaso/ztpanel/internal/apitoken"
 )
 
 // mcpTokenEnv returns a testEnv plus a ready-to-use API token for
@@ -245,11 +247,12 @@ func TestMCPOrganizationToolsRespectMembership(t *testing.T) {
 	}
 
 	// A second user, who never joined the org, is forbidden.
-	outsiderC := env.loginAs(t, "mallory", "mallory-password1")
-	outsiderTokenResp := doJSON(t, outsiderC, "POST", env.url("/api/tokens"), map[string]any{"name": "outsider"})
-	var outsiderCreated map[string]any
-	decodeBody(t, outsiderTokenResp, &outsiderCreated)
-	outsiderToken, _ := outsiderCreated["token"].(string)
+	env.loginAs(t, "mallory", "mallory-password1")
+	// An existing viewer token is still restricted to the user's memberships.
+	outsiderToken, _, err := env.tokens.Create("mallory", "outsider", apitoken.CreateOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	forbiddenOut := mcpCall(t, env, outsiderToken, 1, "tools/call", map[string]any{
 		"name":      "get_organization",

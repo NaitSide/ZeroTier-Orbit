@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { t } from '../i18n'
 import { onMounted, ref } from 'vue'
-import type { Organization } from '../stores/orgs'
+import { useOrgsStore } from '../stores/orgs'
 import { useRouter } from 'vue-router'
 import { useToast } from 'primevue/usetoast'
 import { api, errorMessage } from '../api/client'
 import DataTable from 'primevue/datatable'
 import Column from 'primevue/column'
 import Button from 'primevue/button'
+import { directSubnets, type NetworkRoute } from '../components/subnet'
 import NetworkWizard from '../components/NetworkWizard.vue'
 import Tag from 'primevue/tag'
 import { useAuthStore } from '../stores/auth'
@@ -20,30 +21,32 @@ interface NetworkSummary {
   private: boolean
   memberCount: number
   organization?: string
+  routes?: NetworkRoute[]
 }
 
 const router = useRouter()
 const toast = useToast()
 
-const networks = ref<NetworkSummary[]>([])
+const networks = ref<(NetworkSummary & { subnets: string[] })[]>([])
 const incomplete = ref(false)
 const loading = ref(true)
 
 const createDialogOpen = ref(false)
 const auth = useAuthStore()
+const orgs = useOrgsStore()
 const firstRun = ref(false)
 
 async function loadNetworks() {
   loading.value = true
   incomplete.value = false
   try {
-    const [{ data: personal }, { data: organizations }] = await Promise.all([
-      api.get<NetworkSummary[]>('/networks'),
-      api.get<Organization[]>('/organizations'),
+    const [{ data: personal }] = await Promise.all([
+      auth.owner ? api.get<NetworkSummary[]>('/networks') : { data: [] as NetworkSummary[] },
+      orgs.load(true),
     ])
     // Fetch through the membership-checked endpoints. A network can move while requests run.
     const byId = new Map(personal.map(network => [network.nwid, network]))
-    const results = await Promise.allSettled(organizations.map(async org => {
+    const results = await Promise.allSettled(orgs.organizations.map(async org => {
       const { data } = await api.get<NetworkSummary[]>(`/organizations/${encodeURIComponent(org.id)}/networks`)
       return data.map(network => ({ ...network, organization: org.name }))
     }))
@@ -54,8 +57,9 @@ async function loadNetworks() {
       }
       for (const network of result.value) byId.set(network.nwid, network)
     }
-    networks.value = [...byId.values()].sort((a, b) =>
-      (a.name || '').localeCompare(b.name || '') || a.nwid.localeCompare(b.nwid))
+    networks.value = [...byId.values()]
+      .sort((a, b) => (a.name || '').localeCompare(b.name || '') || a.nwid.localeCompare(b.nwid))
+      .map(network => ({ ...network, subnets: directSubnets(network.routes) }))
   } catch (err) {
     networks.value = []
     incomplete.value = true
@@ -67,7 +71,7 @@ async function loadNetworks() {
 
 onMounted(async () => {
   await loadNetworks()
-  if (incomplete.value || networks.value.length || auth.mustChangePassword) return
+  if (!auth.owner || incomplete.value || networks.value.length || auth.mustChangePassword) return
   const key = 'orbit.wizard.' + auth.username
   try {
     if (localStorage.getItem(key)) return
@@ -91,7 +95,8 @@ function openNetwork(network: { nwid: string }) {
   <div class="zp-page">
     <div class="zp-page-header">
       <h1>{{ t('My networks') }}</h1>
-      <div class="zp-actions">
+      <span v-if="!auth.owner" class="zp-page-subtitle">{{ t('View only') }}</span>
+      <div v-else class="zp-actions">
         <Button :label="t('Add network')" icon="pi pi-plus" @click="createDialogOpen = true" />
       </div>
     </div>
@@ -107,8 +112,8 @@ function openNetwork(network: { nwid: string }) {
 
       <div v-else-if="networks.length === 0 && !incomplete" class="zp-empty">
         <i class="pi pi-sitemap" style="font-size: 28px; opacity: 0.4" />
-        <p>{{ t('No networks yet. Create one to get started.') }}</p>
-        <Button :label="t('Add network')" icon="pi pi-plus" @click="createDialogOpen = true" />
+        <p>{{ auth.owner ? t('No networks yet. Create one to get started.') : t('No networks have been shared with you yet.') }}</p>
+        <Button v-if="auth.owner" :label="t('Add network')" icon="pi pi-plus" @click="createDialogOpen = true" />
       </div>
 
       <DataTable v-else-if="networks.length" :value="networks" data-key="nwid" @row-click="(e) => openNetwork(e.data)" row-hover style="cursor: pointer">
@@ -122,7 +127,13 @@ function openNetwork(network: { nwid: string }) {
         </Column>
         <Column field="nwid" :header="t('Network ID')">
           <template #body="{ data }">
-            <span class="zp-mono">{{ data.nwid }}</span>
+            <span class="zp-mono network-id">{{ data.nwid }}</span>
+          </template>
+        </Column>
+        <Column field="subnets" :header="t('Subnet')">
+          <template #body="{ data }">
+            <span v-if="!data.subnets.length">—</span>
+            <div v-for="cidr in data.subnets" :key="cidr" class="zp-mono subnet">{{ cidr }}</div>
           </template>
         </Column>
         <Column field="private" :header="t('Access')">
@@ -134,6 +145,11 @@ function openNetwork(network: { nwid: string }) {
       </DataTable>
     </div>
 
-    <NetworkWizard v-if="createDialogOpen" :first-run="firstRun" @close="dismissWizard" @created="openNetwork" />
+    <NetworkWizard v-if="auth.owner && createDialogOpen" :first-run="firstRun" @close="dismissWizard" @created="openNetwork" />
   </div>
 </template>
+
+<style scoped>
+.network-id, .subnet { white-space: nowrap; word-break: normal }
+.subnet + .subnet { margin-top: 4px }
+</style>

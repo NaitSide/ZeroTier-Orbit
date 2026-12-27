@@ -237,7 +237,6 @@ confirm_orbit_update() {
   [[ -t 0 ]] || return 1
 
   echo
-  echo "$(menu_text 'Будет установлен локальный сокет управления шлюзом. Настройки пересылки сохранятся.' 'Installs the gateway control socket and leaves forwarding unchanged.')"
   echo "$(menu_text 'Панель временно остановится.' 'The panel will stop temporarily.')"
   echo "$(menu_text 'Бэкап будет здесь' 'Backup location') — ${NAIT_ORBIT_CONTAINER_DIR}/backups"
   echo

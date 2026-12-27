@@ -88,6 +88,34 @@ class GatewayTest(unittest.TestCase):
         self.assertIsNone(self.member)
         self.assertFalse(gw.STATE.exists())
 
+    def test_new_gateway_filters_host_traffic(self):
+        self.request('enable')
+        rules = gw.SCRIPT.read_text().split('stop)')[0]
+        self.assertIn('if [ "yes" = yes ]', rules)
+        chain = f'rule filter {gw.LOCAL} -i zttest'
+        self.assertLess(rules.index(chain + ' -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN'),
+                        rules.index(chain + ' -j DROP'))
+        self.assertIn('-I INPUT 1 -j ' + gw.LOCAL, rules)
+        self.assertIn(['iptables', '-w', '-C', gw.LOCAL, '-i', 'zttest', '-j', 'DROP'], self.calls)
+
+    def test_existing_gateway_keeps_previous_host_policy(self):
+        self.local = dict(nwid=self.network, portDeviceName='zttest', status='OK',
+                          allowManaged=True, allowDefault=False, assignedAddresses=['10.0.77.1/24'])
+        self.member = dict(authorized=True, name='node', ipAssignments=['10.0.77.1'], noAutoAssignIps=True)
+        before = copy.deepcopy((self.local, self.member, self.row))
+        self.assertTrue(self.request('enable')['healthy'])
+        self.assertFalse(gw.load_state()['protect_host'])
+        self.assertIn('if [ "no" = yes ]', gw.SCRIPT.read_text())
+        self.assertFalse(any('INPUT' in call for call in self.calls))
+        self.assertFalse(self.request('disable')['configured'])
+        self.assertEqual(before, (self.local, self.member, self.row))
+
+    def test_gateway_detects_incomplete_state(self):
+        gw.SCRIPT.write_text('# interrupted setup')
+        with self.assertRaises(gw.GatewayError):
+            self.request('guard')
+        self.assertEqual([], self.calls)
+
     def test_lost_controller_response(self):
         self.fail_publish = True
         with self.assertRaises(gw.GatewayError):

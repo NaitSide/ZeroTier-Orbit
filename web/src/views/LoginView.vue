@@ -5,7 +5,7 @@ import { ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
 import InputText from 'primevue/inputtext'
-import Password from 'primevue/password'
+import PasswordField from '../components/PasswordField.vue'
 import Button from 'primevue/button'
 import Message from 'primevue/message'
 
@@ -57,18 +57,7 @@ async function handleSubmit() {
 
       <div class="zp-field">
         <label for="password">{{ t('Password') }}</label>
-        <Password input-id="password" v-model="password" :feedback="false" toggle-mask fluid autocomplete="current-password">
-          <template #showicon="{ toggleCallback }">
-            <button type="button" class="mask-toggle p-password-toggle-mask-icon" :aria-label="t('Show password')" @click="toggleCallback">
-              <i class="pi pi-eye" aria-hidden="true" />
-            </button>
-          </template>
-          <template #hideicon="{ toggleCallback }">
-            <button type="button" class="mask-toggle p-password-toggle-mask-icon" :aria-label="t('Hide password')" @click="toggleCallback">
-              <i class="pi pi-eye-slash" aria-hidden="true" />
-            </button>
-          </template>
-        </Password>
+        <PasswordField input-id="password" v-model="password" autocomplete="current-password" />
       </div>
 
       <Button type="submit" :label="t('Sign in')" :loading="loading" fluid />
@@ -141,12 +130,6 @@ async function handleSubmit() {
   padding: 34px 30px;
 }
 
-.auth-card :deep(input:is(:-webkit-autofill, :autofill)) {
-  box-shadow: inset 0 0 0 1000px var(--p-inputtext-background);
-  -webkit-text-fill-color: var(--p-inputtext-color);
-  caret-color: var(--p-inputtext-color);
-}
-
 .auth-brand {
   display: flex;
   align-items: center;
@@ -162,14 +145,6 @@ async function handleSubmit() {
   color: var(--zp-text-muted);
   font-size: 13px;
   margin: 0 0 22px;
-}
-
-.mask-toggle {
-  border: 0;
-  background: transparent;
-  padding: 0;
-  cursor: pointer;
-  color: var(--zp-text-muted);
 }
 
 .auth-error {

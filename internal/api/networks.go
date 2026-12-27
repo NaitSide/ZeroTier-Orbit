@@ -25,7 +25,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 // GET /api/organizations/{orgId}/networks instead, so it's never
 // listed twice.
 func (s *Server) handleListNetworks(w http.ResponseWriter, r *http.Request) {
-	networks, err := s.personalNetworks()
+	networks, err := s.personalNetworks(currentCaller(r))
 	if err != nil {
 		writeError(w, http.StatusBadGateway, "could not list networks: "+err.Error())
 		return
@@ -35,35 +35,38 @@ func (s *Server) handleListNetworks(w http.ResponseWriter, r *http.Request) {
 
 // personalNetworks is shared by handleListNetworks and the MCP
 // list_networks tool.
-func (s *Server) personalNetworks() ([]map[string]any, error) {
-	ids, err := s.zt.ListNetworkIDs()
-	if err != nil {
-		return nil, err
+func (s *Server) personalNetworks(u caller) ([]map[string]any, error) {
+	if !u.owner {
+		return []map[string]any{}, nil
 	}
 	assigned, err := s.orgs.AssignedNetworkIDs()
 	if err != nil {
 		return nil, err
 	}
+	networks, err := s.listNetworks(u, func(id string) bool { return !assigned[id] })
+	sort.Slice(networks, func(i, j int) bool { return toString(networks[i]["name"]) < toString(networks[j]["name"]) })
+	return networks, err
+}
 
+func (s *Server) listNetworks(u caller, include func(string) bool) ([]map[string]any, error) {
+	ids, err := s.zt.ListNetworkIDs()
+	if err != nil {
+		return nil, err
+	}
 	networks := make([]map[string]any, 0, len(ids))
 	for _, id := range ids {
-		if assigned[id] {
+		if !include(id) {
 			continue
 		}
 		net, err := s.zt.GetNetwork(id)
-		if err != nil {
+		if err != nil || net == nil {
 			continue
 		}
-		members, err := s.zt.ListMemberIDs(id)
-		if err == nil {
+		if members, err := s.zt.ListMemberIDs(id); err == nil {
 			net["memberCount"] = len(members)
 		}
-		networks = append(networks, net)
+		networks = append(networks, u.networkView(net))
 	}
-
-	sort.Slice(networks, func(i, j int) bool {
-		return toString(networks[i]["name"]) < toString(networks[j]["name"])
-	})
 	return networks, nil
 }
 
@@ -94,7 +97,7 @@ func (s *Server) handleGetNetwork(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "network not found")
 		return
 	}
-	writeJSON(w, http.StatusOK, net)
+	writeJSON(w, http.StatusOK, currentCaller(r).networkView(net))
 }
 
 // handleUpdateNetwork accepts a partial network object and forwards
@@ -128,12 +131,21 @@ func (s *Server) handleDeleteNetwork(w http.ResponseWriter, r *http.Request) {
 	if net, err := s.zt.GetNetwork(id); err == nil {
 		name = toString(net["name"]) + " (" + id + ")"
 	}
-	if err := s.zt.DeleteNetwork(id); err != nil {
+	if err := s.deleteNetwork(id); err != nil {
 		writeError(w, http.StatusBadGateway, "could not delete network: "+err.Error())
 		return
 	}
 	s.audit.Record(userFromContext(r), "deleted network", name, "")
 	writeJSON(w, http.StatusOK, nil)
+}
+
+// All callers hold networkMu. A future network using this ID must not
+// inherit an old organization's access.
+func (s *Server) deleteNetwork(id string) error {
+	if err := s.zt.DeleteNetwork(id); err != nil {
+		return err
+	}
+	return s.orgs.UnassignNetwork(id)
 }
 
 func changedFieldNames(fields map[string]any) string {
