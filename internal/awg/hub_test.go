@@ -88,11 +88,11 @@ func TestIsolation(t *testing.T) {
 	r := newRelay()
 	ip := netip.MustParseAddr
 	a, b, c, d := ip("10.0.1.1"), ip("10.0.1.2"), ip("10.0.1.3"), ip("10.0.2.1")
-	r.routes.Store(&policy{a: {"1", false}, b: {"1", false}, c: {"1", true}, d: {"2", true}})
+	r.routes.Store(&policy{a: "1", b: "1", c: "1", d: "2"})
 	for _, tt := range []struct {
 		src, dst netip.Addr
 		allow    bool
-	}{{a, b, false}, {b, a, false}, {a, c, true}, {c, a, true}, {c, d, false}, {a, d, false}, {c, ip("192.0.2.1"), false}} {
+	}{{a, b, true}, {b, a, true}, {a, a, false}, {a, c, true}, {c, a, true}, {c, d, false}, {a, d, false}, {c, ip("192.0.2.1"), false}} {
 		if r.allowed(tuntest.Ping(tt.dst, tt.src)) != tt.allow {
 			t.Fatal(tt)
 		}
@@ -209,7 +209,7 @@ func TestLoopback(t *testing.T) {
 	}
 	a, send := add(n, "10.77.2.1", true)
 	b, receive := add(n, "10.77.2.2", false)
-	_, other := add(n, "10.77.2.3", false)
+	third, other := add(n, "10.77.2.3", false)
 	_, separate := add(second, "10.77.3.1", true)
 	separate("10.77.3.250")
 	for _, run := range []func(string) string{send, receive, other} {
@@ -242,9 +242,10 @@ func TestLoopback(t *testing.T) {
 	check(receive, send, b, a)
 	// Profiles also restrict client routes. Check the hub's network
 	// boundary independently of those client-side routes in TestIsolation.
-	other(b.IP.String())
-	if receive("receive") != "timeout" {
-		t.Fatal("workstation isolation failed")
+	check(other, receive, third, b)
+	check(receive, other, b, third)
+	if port, rx, tx := h.Traffic(); port == 0 || rx == 0 || tx == 0 {
+		t.Fatal("missing socket counters")
 	}
 	if e = h.Delete(second.ID); e != nil {
 		t.Fatal(e)

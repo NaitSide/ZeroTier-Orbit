@@ -3,7 +3,7 @@ import { ref } from 'vue'
 import { useToast } from 'primevue/usetoast'
 import { useConfirm } from 'primevue/useconfirm'
 import Button from 'primevue/button'
-import Checkbox from 'primevue/checkbox'
+import StatusPill from './StatusPill.vue'
 import Dialog from 'primevue/dialog'
 import InputText from 'primevue/inputtext'
 import DataTable from 'primevue/datatable'
@@ -14,7 +14,6 @@ import { t, language } from '../i18n'
 import type { Member, MemberList } from './useMembers'
 
 const props = defineProps<{ networkId: string; subnet: string; list: MemberList }>()
-defineEmits<{ deleteNetwork: [] }>()
 const { members, loading, stale, failed, reload } = props.list
 const auth = useAuthStore()
 const confirm = useConfirm()
@@ -23,14 +22,12 @@ const path = '/networks/' + props.networkId + '/devices'
 const dialog = ref(false)
 const name = ref('')
 const ip = ref('')
-const monitor = ref(false)
 const busy = ref(false)
 const error = ref('')
 
 function start() {
   name.value = ''
   ip.value = ''
-  monitor.value = false
   error.value = ''
   dialog.value = true
 }
@@ -40,7 +37,7 @@ async function enroll() {
   busy.value = true
   error.value = ''
   try {
-    const { data, headers } = await api.post<string>(path, { name: name.value, ip: ip.value, monitor: monitor.value },
+    const { data, headers } = await api.post<string>(path, { name: name.value, ip: ip.value },
       { headers: { 'X-Orbit-Action': 'enroll' } })
     if (typeof data !== 'string' || !data.startsWith('[Interface]')) throw Error()
     const link = document.createElement('a')
@@ -90,13 +87,13 @@ function lastContact(device: Member) {
         <Button v-if="auth.owner" icon="pi pi-plus" :label="t('Add device')" @click="start" />
       </div>
     </div>
-    <p class="hint">{{ t('Only monitoring stations can exchange traffic with all devices in this network. Workstations cannot reach one another.') }}</p>
-    <p v-if="failed || stale" role="alert">{{ t('Device status unavailable') }}</p>
     <DataTable :value="members" data-key="address">
       <template #empty>{{ loading ? t('Loading…') : failed ? t('No data') : t('No other devices in this network yet.') }}</template>
       <Column field="name" :header="t('Name')" />
       <Column header="IPv4"><template #body="{ data }"><span class="zp-mono">{{ data.ipAssignments[0] }}</span></template></Column>
-      <Column :header="t('Role')"><template #body="{ data }">{{ data.monitor ? t('Monitoring station') : t('Workstation') }}</template></Column>
+      <Column :header="t('Status')">
+        <template #body="{ data }"><StatusPill :recent-handshake="data.recentHandshake" :stale="stale || data.peerUnavailable" /></template>
+      </Column>
       <Column :header="t('Last handshake')"><template #body="{ data }">{{ lastContact(data) }}</template></Column>
       <Column v-if="auth.owner">
         <template #body="{ data }">
@@ -105,7 +102,6 @@ function lastContact(device: Member) {
       </Column>
     </DataTable>
   </section>
-  <Button v-if="auth.owner" class="remove" outlined severity="danger" :label="t('Delete network')" @click="$emit('deleteNetwork')" />
   <Dialog v-if="auth.owner" v-model:visible="dialog" modal :header="t('Add device')" :closable="!busy" :close-on-escape="!busy" :style="{ width: 'min(460px, 94vw)' }">
     <form @submit.prevent="enroll">
       <div class="zp-field">
@@ -116,11 +112,6 @@ function lastContact(device: Member) {
         <label for="device-ip">{{ t('Device IPv4 address') }} · {{ subnet }}</label>
         <InputText id="device-ip" v-model.trim="ip" fluid required :disabled="busy" />
       </div>
-      <div class="zp-row">
-        <Checkbox input-id="device-monitor" v-model="monitor" binary :disabled="busy" />
-        <label for="device-monitor">{{ t('Monitoring station') }}</label>
-      </div>
-      <p class="hint">{{ t('Only monitoring stations can exchange traffic with all devices in this network. Workstations cannot reach one another.') }}</p>
       <p class="hint">{{ t('Import the file into AmneziaWG. It contains a private key and can only be downloaded once.') }}</p>
       <p v-if="error" role="alert">{{ error }}</p>
       <div class="zp-row actions">
@@ -135,6 +126,5 @@ function lastContact(device: Member) {
 .toolbar { justify-content: space-between; flex-wrap: wrap }
 .actions { justify-content: flex-end; flex-wrap: wrap }
 .hint { color: var(--zp-text-muted); line-height: 1.5; font-size: 13px }
-.remove { margin-top: 20px }
 [role=alert] { color: var(--p-red-500) }
 </style>

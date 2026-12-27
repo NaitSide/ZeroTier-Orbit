@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strconv"
 	"sync"
 	"sync/atomic"
 
@@ -22,7 +23,16 @@ func (s *Server) handleListMembers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, currentCaller(r).membersView(members))
+	u := currentCaller(r)
+	if isAWG(r.PathValue("id")) && u.owner && !u.bearer {
+		port, rx, tx := s.awg.Traffic()
+		if port != 0 {
+			w.Header().Set("X-Orbit-UDP-Port", strconv.Itoa(int(port)))
+			w.Header().Set("X-Orbit-UDP-Rx", strconv.FormatUint(rx, 10))
+			w.Header().Set("X-Orbit-UDP-Tx", strconv.FormatUint(tx, 10))
+		}
+	}
+	writeJSON(w, http.StatusOK, u.membersView(members))
 }
 
 // MCP uses the same ordering and peer availability semantics as the web UI.

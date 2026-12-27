@@ -32,7 +32,7 @@ const (
 )
 
 type Server struct {
-	awg            *awg.Hub
+	awg            awg.Controller
 	accountMu      sync.Mutex
 	networkMu      sync.Mutex
 	setupMu        sync.Mutex
@@ -49,7 +49,7 @@ type Server struct {
 	mux            *http.ServeMux
 }
 
-func NewServer(zt *ztapi.Client, users *authsvc.UserStore, sessions *authsvc.SessionSigner, orgs *orgsvc.Store, audit *auditsvc.Log, tokens *apitoken.Store, hub *awg.Hub) *Server {
+func NewServer(zt *ztapi.Client, users *authsvc.UserStore, sessions *authsvc.SessionSigner, orgs *orgsvc.Store, audit *auditsvc.Log, tokens *apitoken.Store, hub awg.Controller) *Server {
 	s := &Server{
 		awg: hub, zt: zt, users: users, sessions: sessions, orgs: orgs, audit: audit, tokens: tokens,
 		gatewaySocket: os.Getenv("ORBIT_GATEWAY_SOCKET"), gatewayLimiter: ratelimit.New(5, rateLimitWindow),

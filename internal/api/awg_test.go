@@ -16,6 +16,11 @@ import (
 )
 
 func TestEngineBoundaries(t *testing.T) {
+	t.Run("embedded", func(t *testing.T) { checkEngineBoundaries(t, false) })
+	t.Run("independent", func(t *testing.T) { checkEngineBoundaries(t, true) })
+}
+
+func checkEngineBoundaries(t *testing.T, remote bool) {
 	t.Setenv("ORBIT_GATEWAY_SOCKET", "")
 	e := newTestEnv(t)
 	owner := e.loginAs(t, "owner", "sample-password")
@@ -41,6 +46,23 @@ func TestEngineBoundaries(t *testing.T) {
 	}
 	t.Cleanup(hub.Close)
 	e.server.awg = hub
+	var control *http.Server
+	if remote {
+		dir, err := os.MkdirTemp("", "oa-")
+		if err != nil {
+			t.Fatal(err)
+		}
+		sock := filepath.Join(dir, "sock")
+		t.Cleanup(func() { _ = os.Remove(sock); _ = os.Remove(dir) })
+		ln, err := net.Listen("unix", sock)
+		if err != nil {
+			t.Fatal(err)
+		}
+		control = &http.Server{Handler: http.HandlerFunc(hub.ServeControl)}
+		go func() { _ = control.Serve(ln) }()
+		t.Cleanup(func() { _ = control.Close() })
+		e.server.awg = awg.Connect(sock, ep)
+	}
 	request(viewer, "POST", base, create, 403)
 	expectAccess(t, doBearer(t, rw, "POST", e.url(base), create), 403)
 	e.controller.networks["abc123def0000001"] = map[string]any{"nwid": "abc123def0000001", "routes": []map[string]any{{"target": "10.70.0.0/24"}}}
@@ -121,4 +143,14 @@ func TestEngineBoundaries(t *testing.T) {
 	e.server.zt = zt
 	request(owner, "DELETE", path, nil, 200)
 	request(owner, "GET", path, nil, 404)
+	if remote {
+		_ = control.Close()
+		res := doJSON(t, owner, "GET", e.url(base), nil)
+		if res.Header.Get("X-Orbit-Incomplete") != "amneziawg" || !strings.Contains(expectAccess(t, res, 200), "zerotier") {
+			t.Fatal("missing ZT list during node outage")
+		}
+		request(owner, "POST", base, create, 502)
+		request(owner, "POST", base, map[string]string{"name": "blocked", "engine": "zerotier", "subnet": "10.88.0.0/24"}, 502)
+		request(owner, "GET", path, nil, 502)
+	}
 }

@@ -12,3 +12,7 @@ web/node_modules
 **/.awg-*
 **/orbit.conf
 **/orbit-*.conf
+**/awg-state
+**/awg-control
+local-review-*/
+releases/

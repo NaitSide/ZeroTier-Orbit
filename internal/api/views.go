@@ -38,7 +38,7 @@ func (u caller) memberView(member map[string]any) map[string]any {
 		return member
 	}
 	if member["engine"] == "amneziawg" {
-		return fieldsOf(member, "address", "name", "ipAssignments", "monitor", "handshake", "peerUnavailable")
+		return fieldsOf(member, "address", "name", "ipAssignments", "monitor", "handshake", "recentHandshake", "peerUnavailable")
 	}
 	out := fieldsOf(member, "address", "name", "authorized", "ipAssignments", "peerUnavailable")
 	if peer, ok := member["peer"].(map[string]any); ok {

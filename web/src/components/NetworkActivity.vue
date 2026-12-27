@@ -6,7 +6,7 @@ import { t } from '../i18n'
 import StatusPill from './StatusPill.vue'
 import { peerStatus } from './peerStatus'
 
-const props = defineProps<{ list: MemberList; controllerAddress?: string }>()
+const props = defineProps<{ list: MemberList; controllerAddress?: string; awgSubnet?: string }>()
 defineEmits<{ members: [] }>()
 const { members, loading, loaded, stale, reload } = props.list
 const nodes = computed(() => members.value.filter(m => m.address !== props.controllerAddress))
@@ -27,15 +27,15 @@ watch(() => nodes.value.length, count => {
     <p v-if="!loaded && loading" role="status">{{ t('Loading…') }}</p>
     <p v-else-if="loaded && !stale && !nodes.length" role="status">{{ t('No other devices in this network yet.') }}</p>
     <template v-else-if="nodes.length">
-      <p class="zp-page-subtitle">{{ t('Device status as seen by the controller. Updates every 30 seconds.') }}</p>
+      <p class="zp-page-subtitle">{{ awgSubnet ? t('Online means a handshake in the last 3 minutes. Updates every 30 seconds.') : t('Device status as seen by the controller. Updates every 30 seconds.') }}</p>
       <div class="map">
         <div class="hub">
           <i class="pi pi-server" />
-          <div>{{ t('Controller') }}<small class="zp-mono">{{ controllerAddress }}</small></div>
+          <div>{{ awgSubnet ? 'AmneziaWG' : t('Controller') }}<small class="zp-mono">{{ awgSubnet || controllerAddress }}</small></div>
         </div>
         <div class="links" aria-hidden="true">
           <svg v-for="(node, i) in visible" :key="node.address" viewBox="0 0 100 100" preserveAspectRatio="none">
-            <path :class="node.authorized ? peerStatus(node.peer, false, stale) : 'pending'"
+            <path :class="awgSubnet ? (!stale && node.recentHandshake ? 'online' : 'unknown') : node.authorized ? peerStatus(node.peer, false, stale) : 'pending'"
               :d="'M0 50 C46 50 54 ' + (i + 0.5) * 100 / visible.length + ' 100 ' + (i + 0.5) * 100 / visible.length" />
           </svg>
         </div>
@@ -45,7 +45,7 @@ watch(() => nodes.value.length, count => {
               <strong>{{ node.name || node.address }}</strong>
               <small class="zp-mono">{{ node.ipAssignments?.[0] || (node.name ? node.address : '') }}</small>
             </span>
-            <StatusPill v-if="node.authorized" :peer="node.peer" :stale="stale" />
+            <StatusPill v-if="awgSubnet || node.authorized" :recent-handshake="node.recentHandshake" :peer="node.peer" :stale="stale" />
             <small v-else>{{ t('Awaiting approval') }}</small>
           </button>
         </div>

@@ -3,14 +3,17 @@ import { t } from '../i18n'
 import { peerStatus, type Peer } from './peerStatus'
 import { computed } from 'vue'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   peer?: Peer | null
   isController?: boolean
   stale?: boolean
-}>()
+  recentHandshake?: boolean
+}>(), { recentHandshake: undefined })
 
 const status = computed(() => {
-  const cls = peerStatus(props.peer, props.isController, props.stale)
+  const cls = props.recentHandshake === undefined || props.stale
+    ? peerStatus(props.peer, props.isController, props.stale)
+    : props.recentHandshake ? 'online' : 'offline'
   if (cls === 'controller') return { label: t('Controller'), cls }
   if (cls === 'unknown') return { label: t('No data'), cls }
   if (cls === 'offline') return { label: t('Offline'), cls }

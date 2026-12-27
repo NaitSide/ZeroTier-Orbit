@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 
+source "${REPO_ROOT}/lib/awg.sh"
+
 orbit_container_exists() {
   command -v docker >/dev/null 2>&1 || return 1
   run_sudo_quiet docker container inspect "${NAIT_ORBIT_CONTAINER_NAME}" >/dev/null 2>&1
@@ -232,6 +234,7 @@ services:
 EOF
   if [[ "$mode" != zerotier ]]; then
     printf '      ORBIT_AWG_ENDPOINT: "%s"\n' "$endpoint" >> "${build_dir}/docker-compose.yml"
+    printf '      ORBIT_AWG_SOCKET: /run/orbit-awg/orbit.sock\n' >> "${build_dir}/docker-compose.yml"
   fi
   if [[ "$mode" != amneziawg ]]; then
     cat >> "${build_dir}/docker-compose.yml" <<EOF
@@ -244,6 +247,9 @@ EOF
     volumes:
       - ./data:/data
 EOF
+  if [[ "$mode" != zerotier ]]; then
+    printf '      - ./awg-control:/run/orbit-awg:ro\n' >> "${build_dir}/docker-compose.yml"
+  fi
   if [[ "$mode" != amneziawg ]]; then
     cat >> "${build_dir}/docker-compose.yml" <<EOF
       - /run/orbit-gateway:/run/orbit-gateway:ro
@@ -261,6 +267,9 @@ EOF
       com.naitlab.component: orbit
       com.naitlab.version: "${NAIT_ORBIT_VERSION}"
 EOF
+  if [[ "$mode" != zerotier ]]; then
+    append_awg_node "${build_dir}/docker-compose.yml" "$endpoint" "${panel_user#*:}"
+  fi
 }
 
 install_orbit_interactive() {
@@ -280,8 +289,20 @@ restore_orbit() {
   run_sudo mv "${dir}/data" "${backup}/failed-data" || return 1
   run_sudo cp -a "${backup}/data" "${dir}/data" || return 1
   run_sudo install -m 0600 "${backup}/docker-compose.yml" "${compose}" || return 1
-  run_sudo docker compose -f "${compose}" up -d --pull never "${service}" || return 1
+  run_sudo docker compose -f "${compose}" up -d --no-deps --pull never "${service}" || return 1
   wait_for_orbit
+}
+
+# Limit all rewrites to the panel service. The adjacent node has an
+# independent image, version and persisted configuration.
+rewrite_orbit_service() {
+  local compose="$1" service="$2" target="$3"
+  [[ "$service" == orbit || "$service" == ztpanel ]] || return 1
+  run_sudo sed -i -e "/^  ${service}:$/,/^  [^ ]/ {
+    s/^      ZTPANEL_/      ORBIT_/
+    s|^    image: naitlab/orbit:[0-9.]*$|    image: ${NAIT_ORBIT_IMAGE}|
+    s|^      com.naitlab.version: .*|      com.naitlab.version: \"${target}\"|
+  }" "${compose}"
 }
 
 confirm_orbit_update() {
@@ -319,6 +340,13 @@ update_orbit() (
   [[ "${current}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] \
     || die "Не удалось определить версию Orbit. Проверьте статус (пункт 3)."
   log_info "Установленная версия Orbit: ${current}. Версия в установщике: ${target}."
+  if [[ "$mode" != zerotier ]]; then
+    if orbit_inspect '{{range .Config.Env}}{{println .}}{{end}}' | grep -Fxq 'ORBIT_AWG_SOCKET=/run/orbit-awg/orbit.sock'; then
+      log_info "Обновление затрагивает только панель. Отдельный узел orbit_awg продолжит работу."
+    else
+      log_warn "Сохраняется встроенный AWG. При остановке панели соединения прервутся. Автоматического перехода на 3.1 нет."
+    fi
+  fi
   [[ "$(orbit_inspect '{{.State.Running}}')" == true ]] && orbit_local_only && orbit_healthy \
     || die "Проверьте состояние Orbit и привязку порта через пункт 3."
   if dpkg --compare-versions "${current}" eq "${target}"; then
@@ -392,10 +420,8 @@ update_orbit() (
       run_sudo_quiet grep -Fqx '      - ./moon-public:/orbit-moons:ro' "$compose" || die "Не удалось подключить каталог Moon."
     fi
   fi
-  run_sudo sed -i -e 's/^      ZTPANEL_/      ORBIT_/' \
-    -e "s|^    image: .*|    image: ${NAIT_ORBIT_IMAGE}|" \
-    -e "s|^      com.naitlab.version: .*|      com.naitlab.version: \"${target}\"|" "${compose}"
-  run_sudo docker compose -f "${compose}" up -d --pull never "${service}"
+  rewrite_orbit_service "$compose" "$service" "$target"
+  run_sudo docker compose -f "${compose}" up -d --no-deps --pull never "${service}"
   wait_for_orbit && [[ "$(orbit_inspect '{{index .Config.Labels "com.naitlab.version"}}')" == "${target}" ]] \
     || die "Обновлённая панель не прошла проверку."
   phase=done
@@ -445,9 +471,11 @@ install_orbit() (
   fi
   engine_plan="ZeroTier One и Controller работают на хосте."
   if [[ "$mode" != zerotier ]]; then
+    [[ -c /dev/net/tun ]] || die "Для отдельного узла AmneziaWG требуется /dev/net/tun."
+    verify_awg_bundle || die "Архив AmneziaWG отсутствует или повреждён."
     [[ -z "$(ss -H -lun "sport = :${endpoint##*:}")" ]] || die "Этот UDP-порт занят."
     [[ "$mode" != amneziawg ]] || engine_plan="Без ZeroTier."
-    engine_plan+=" AmneziaWG, UDP ${endpoint##*:} на всех интерфейсах, адрес в профилях ${endpoint}. Установщик не открывает UDP-порт в firewall."
+    engine_plan+=" Отдельный orbit_awg 3.1, Docker публикует UDP ${endpoint##*:} на всех IPv4, адрес в профилях ${endpoint}. Проверьте сетевой экран хостинга."
   fi
   cat <<EOF
 
@@ -462,16 +490,25 @@ EOF
   trap 'rm -f -- "${build_dir}/docker-compose.yml"; rmdir "${build_dir}"' EXIT
   prepare_orbit_build "${build_dir}" "${panel_user}" "$mode" "$endpoint"
   ensure_docker_for_orbit
+  if [[ "$mode" != zerotier ]]; then build_awg_node; fi
   log_info "Собираю Orbit из исходников. При первом запуске Docker загрузит Node, Go и зависимости."
   run_sudo docker build -t "${NAIT_ORBIT_IMAGE}" "$(cd "${REPO_ROOT}/.." && pwd)"
   if [[ "$mode" != amneziawg ]]; then install_gateway_control "$panel_user"; fi
   run_sudo install -d -m 0700 "${dir}"
   run_sudo install -d -m 0700 -o "${panel_user%:*}" -g "${panel_user#*:}" "${dir}/data"
+  if [[ "$mode" != zerotier ]]; then
+    run_sudo install -d -m 0700 -o 0 -g 0 "${dir}/awg-state"
+    run_sudo install -d -m 0750 -o 0 -g "${panel_user#*:}" "${dir}/awg-control"
+  fi
   if [[ "$mode" != amneziawg ]]; then sync_orbit_moon; fi
   run_sudo install -m 0600 "${build_dir}/docker-compose.yml" "${compose}"
-  run_sudo docker compose -f "${compose}" up -d || die "Ошибка запуска. Проверьте конфигурацию ${compose}."
-  if ! wait_for_orbit; then
+  run_sudo docker compose -f "${compose}" up -d --pull never || die "Ошибка запуска. Проверьте конфигурацию ${compose}."
+  if [[ "$mode" != zerotier ]] && ! wait_for_awg_node; then
     run_sudo docker compose -f "${compose}" stop
+    die "Узел AmneziaWG не готов. Проверьте docker logs orbit_awg."
+  fi
+  if ! wait_for_orbit; then
+    run_sudo docker compose -f "${compose}" stop orbit
     die "Проверка Orbit на 127.0.0.1:3000 не прошла. Проверьте docker logs ${NAIT_ORBIT_CONTAINER_NAME}."
   fi
   log_info "Orbit запущена. Откройте http://127.0.0.1:3000 через SSH-туннель."

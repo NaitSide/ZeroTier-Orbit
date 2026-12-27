@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { t } from '../i18n'
-import { onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { isAxiosError } from 'axios'
 import { useAuthStore } from '../stores/auth'
 import { useOrgsStore } from '../stores/orgs'
@@ -42,6 +42,7 @@ const toast = useToast()
 const confirm = useConfirm()
 
 const network = ref<Record<string, any> | null>(null)
+const awg = computed(() => network.value?.engine === 'amneziawg')
 const controllerAddress = ref<string>()
 const loading = ref(true)
 const savingName = ref(false)
@@ -53,7 +54,7 @@ const invite = ref(false)
 const address = ref('')
 const adding = ref(false)
 const list = useMembers(props.id)
-const { reload, stale, failed, lastUpdate } = list
+const { udp, reload, stale, failed, lastUpdate } = list
 
 function clearAccess() {
   network.value = null
@@ -202,13 +203,11 @@ function confirmDeleteNetwork() {
         </div>
       </div>
 
-      <AwgDevices v-if="network.engine === 'amneziawg'" :network-id="id" :subnet="network.routes[0].target"
-        :list="list" @delete-network="confirmDeleteNetwork" />
-      <Tabs v-else class="zp-section-tabs" v-model:value="tab">
+      <Tabs class="zp-section-tabs" v-model:value="tab">
         <TabList scrollable>
           <Tab value="overview">{{ t('Overview') }}</Tab>
           <Tab value="members">{{ t('Members') }}</Tab>
-          <Tab v-if="auth.owner" value="settings">{{ t('Subnet settings') }}</Tab>
+          <Tab v-if="auth.owner && !awg" value="settings">{{ t('Subnet settings') }}</Tab>
           <Tab v-if="auth.owner" value="advanced">{{ t('Advanced') }}</Tab>
         </TabList>
         <div v-if="stale && (tab === 'overview' || tab === 'members')" class="zp-row status-notice" role="alert">
@@ -220,7 +219,15 @@ function confirmDeleteNetwork() {
         </div>
         <TabPanels>
           <TabPanel value="overview">
-            <div v-if="auth.owner" class="zp-card">
+            <div v-if="awg" class="zp-card">
+              <p class="zp-card-title">{{ t('Access') }}</p>
+              <p>{{ t('Devices in this network can communicate with each other by IPv4.') }}</p>
+              <p v-if="auth.owner && udp && !stale" class="zp-page-subtitle">
+                {{ t('All AmneziaWG networks since server start') }} · UDP {{ udp.port }} ·
+                {{ t('Packets received') }} {{ udp.rx }} · {{ t('Packets sent') }} {{ udp.tx }}
+              </p>
+            </div>
+            <div v-else-if="auth.owner" class="zp-card">
               <p class="zp-card-title">{{ t('Access') }}</p>
               <div class="zp-row">
                 <Checkbox :model-value="!!network.private" binary input-id="privateToggle" @update:model-value="togglePrivate" />
@@ -230,20 +237,25 @@ function confirmDeleteNetwork() {
               </div>
             </div>
 
-            <NetworkActivity :list="list" :controller-address="controllerAddress" @members="tab = 'members'" />
-            <Button v-if="auth.owner && !network.ipAssignmentPools?.length" :label="t('Set up a subnet')" icon="pi pi-arrow-right" @click="tab = 'settings'" />
+            <NetworkActivity :awg-subnet="awg ? network.routes[0].target : undefined" :list="list" :controller-address="controllerAddress" @members="tab = 'members'" />
+            <Button v-if="auth.owner && !awg && !network.ipAssignmentPools?.length" :label="t('Set up a subnet')" icon="pi pi-arrow-right" @click="tab = 'settings'" />
           </TabPanel>
 
           <TabPanel value="members">
-            <NetworkMembers :editable="auth.owner" :list="list" :network-id="id" :controller-address="controllerAddress" @add="address = ''; invite = true" />
+            <AwgDevices v-if="awg" :network-id="id" :subnet="network.routes[0].target" :list="list" />
+            <NetworkMembers v-else :editable="auth.owner" :list="list" :network-id="id" :controller-address="controllerAddress" @add="address = ''; invite = true" />
           </TabPanel>
 
-          <TabPanel v-if="auth.owner" value="settings">
+          <TabPanel v-if="auth.owner && !awg" value="settings">
             <SubnetSettings :network="network" :network-id="id" @updated="network = $event" @manual="tab = 'advanced'" />
           </TabPanel>
 
           <TabPanel v-if="auth.owner" value="advanced">
-            <NetworkSettings :network-id="id" :network="network" @updated="load">
+            <div v-if="awg" class="zp-card">
+              <p class="zp-card-title">{{ t('Danger zone') }}</p>
+              <Button :label="t('Delete network')" icon="pi pi-trash" severity="danger" outlined @click="confirmDeleteNetwork" />
+            </div>
+            <NetworkSettings v-else :network-id="id" :network="network" @updated="load">
               <AccordionPanel value="parameters">
                 <AccordionHeader>{{ t('Network parameters') }}</AccordionHeader>
                 <AccordionContent>

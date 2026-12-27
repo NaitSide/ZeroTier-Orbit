@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-const orbitVersion = "0.1.26"
+const orbitVersion = "0.1.28"
 
 var networkIDPattern = regexp.MustCompile("^[0-9a-f]{16}$")
 var memberIDPattern = regexp.MustCompile("^[0-9a-f]{10}$")

@@ -3,6 +3,7 @@ package api
 import (
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/antonio-damaso/ztpanel/internal/awg"
 )
@@ -42,7 +43,11 @@ func (s *Server) network(id string) (map[string]any, error) {
 		return nil, errNetworkMissing
 	}
 	if isAWG(id) {
-		for _, n := range s.awg.Networks() {
+		nets, err := s.awg.Inventory()
+		if err != nil {
+			return nil, err
+		}
+		for _, n := range nets {
 			if n.ID == id {
 				return awgSummary(n), nil
 			}
@@ -57,16 +62,22 @@ func (s *Server) network(id string) (map[string]any, error) {
 }
 
 func (s *Server) awgMembers(id string) ([]map[string]any, error) {
-	for _, n := range s.awg.Networks() {
+	nets, err := s.awg.Inventory()
+	if err != nil {
+		return nil, err
+	}
+	for _, n := range nets {
 		if n.ID != id {
 			continue
 		}
 		hs, err := s.awg.Handshakes()
+		now := time.Now().Unix()
 		rows := make([]map[string]any, 0, len(n.Peers))
 		for _, p := range n.Peers {
 			stamp, ok := hs[p.Public]
 			rows = append(rows, map[string]any{"engine": "amneziawg", "name": p.Name, "address": p.ID,
-				"ipAssignments": []string{p.IP.String()}, "monitor": p.Monitor, "handshake": stamp, "peerUnavailable": err != nil || !ok})
+				"ipAssignments": []string{p.IP.String()}, "monitor": p.Monitor, "handshake": stamp,
+				"recentHandshake": stamp > 0 && stamp <= now && now-stamp < 180, "peerUnavailable": err != nil || !ok || stamp > now})
 		}
 		return rows, nil
 	}

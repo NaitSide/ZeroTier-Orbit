@@ -48,6 +48,10 @@ func (s *Server) checkGroupNetwork(w http.ResponseWriter, id string) bool {
 		return false
 	}
 	if _, err := s.network(id); err != nil {
+		if isAWG(id) && err != errNetworkMissing {
+			networkError(w, err)
+			return false
+		}
 		writeError(w, 404, "network not found")
 		return false
 	}
@@ -191,6 +195,8 @@ func (s *Server) handleListOrgNetworks(w http.ResponseWriter, r *http.Request) {
 	networks, err := s.organizationNetworks(currentCaller(r), org)
 	if err == errPartialInventory {
 		w.Header().Set("X-Orbit-Incomplete", "zerotier")
+	} else if err == errPartialAWG {
+		w.Header().Set("X-Orbit-Incomplete", "amneziawg")
 	} else if err != nil {
 		writeError(w, 502, "could not list networks")
 		return

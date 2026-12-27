@@ -45,9 +45,10 @@ type Network struct {
 	Peers    []Peer
 }
 type state struct {
-	Private  []byte
-	Headers  [4]uint32
-	Networks []Network
+	Private    []byte
+	Headers    [4]uint32
+	Networks   []Network
+	Protection []byte `json:",omitempty"` // 3.1 only, never sent in inventory
 }
 type Hub struct {
 	mu       sync.Mutex
@@ -56,6 +57,8 @@ type Hub struct {
 	state    state
 	dev      *device.Device
 	relay    *relay
+	bind     *countingBind
+	node     *node31
 }
 
 func randomID() string { var b [8]byte; rand.Read(b[:]); return hex.EncodeToString(b[:]) }
@@ -89,9 +92,15 @@ func (s state) validate() error {
 	if len(s.Private) != 32 || [32]byte(s.Private) == [32]byte{} || s.Networks == nil {
 		return ErrStorage
 	}
-	for i, v := range s.Headers {
-		if v <= 4 || slices.Contains(s.Headers[:i], v) {
+	if s.Protection != nil {
+		if len(s.Protection) != 32 || [32]byte(s.Protection) == [32]byte{} {
 			return ErrStorage
+		}
+	} else {
+		for i, v := range s.Headers {
+			if v <= 4 || slices.Contains(s.Headers[:i], v) {
+				return ErrStorage
+			}
 		}
 	}
 	seen := map[string]bool{}
@@ -124,10 +133,14 @@ func (s state) validate() error {
 // Open uses a numeric address for exported profiles. The listener binds the
 // given UDP port on the server, including when it sits behind 1:1 NAT.
 func Open(path string, endpoint netip.AddrPort) (*Hub, error) {
+	return open(path, endpoint, nil)
+}
+
+func open(path string, endpoint netip.AddrPort, node *node31) (*Hub, error) {
 	if !endpoint.Addr().Is4() || endpoint.Addr().IsUnspecified() || endpoint.Addr().IsMulticast() || endpoint.Port() < 1024 {
 		return nil, ErrInvalid
 	}
-	h := &Hub{path: path, endpoint: endpoint, relay: newRelay()}
+	h := &Hub{path: path, endpoint: endpoint, node: node}
 	data, err := os.ReadFile(path)
 	switch {
 	case errors.Is(err, os.ErrNotExist):
@@ -136,6 +149,14 @@ func Open(path string, endpoint netip.AddrPort) (*Hub, error) {
 			return nil, err
 		}
 		h.state = state{Private: k.Bytes(), Networks: []Network{}}
+		if node != nil {
+			h.state.Protection = make([]byte, 32)
+			rand.Read(h.state.Protection)
+			if save(path, h.state) != nil {
+				return nil, ErrStorage
+			}
+			break
+		}
 		// Disjoint ranges keep all four packet types unique.
 		for i := range h.state.Headers {
 			var v [4]byte
@@ -145,7 +166,7 @@ func Open(path string, endpoint netip.AddrPort) (*Hub, error) {
 	case err != nil:
 		return nil, err
 	default:
-		if json.Unmarshal(data, &h.state) != nil || h.state.validate() != nil {
+		if json.Unmarshal(data, &h.state) != nil || h.state.validate() != nil || (node != nil) != (h.state.Protection != nil) {
 			return nil, ErrStorage
 		}
 	}
@@ -154,7 +175,18 @@ func Open(path string, endpoint netip.AddrPort) (*Hub, error) {
 			return nil, ErrConflict
 		}
 	}
-	h.dev = device.NewDevice(h.relay, conn.NewDefaultBind(), device.NewLogger(device.LogLevelSilent, ""))
+	if node != nil {
+		if err := node.start(h.state, endpoint.Port()); err != nil {
+			return nil, err
+		}
+		if err := h.syncPeers(state{}, h.state); err != nil {
+			return nil, err
+		}
+		return h, nil
+	}
+	h.relay = newRelay()
+	h.bind = &countingBind{Bind: conn.NewDefaultBind()}
+	h.dev = device.NewDevice(h.relay, h.bind, device.NewLogger(device.LogLevelSilent, ""))
 	config := fmt.Sprintf("private_key=%x\nlisten_port=%d\n", h.state.Private, endpoint.Port()) + settings(h.state.Headers, false)
 	if h.dev.IpcSet(config) != nil || h.syncPeers(state{}, h.state) != nil || h.dev.Up() != nil {
 		h.Close()
@@ -165,7 +197,11 @@ func Open(path string, endpoint netip.AddrPort) (*Hub, error) {
 
 func (h *Hub) Address() netip.Addr { return h.endpoint.Addr() }
 
-func (h *Hub) Close() { h.dev.Close() }
+func (h *Hub) Close() {
+	if h.dev != nil {
+		h.dev.Close()
+	}
+}
 
 // One source of truth for both the library UAPI and the Windows profile.
 func settings(headers [4]uint32, profile bool) string {
@@ -193,7 +229,7 @@ func (h *Hub) syncPeers(old, next state) error {
 	for _, n := range next.Networks {
 		for _, p := range n.Peers {
 			after[p.Public] = true
-			table[p.IP] = route{n.ID, p.Monitor}
+			table[p.IP] = n.ID
 			if !before[p.Public] {
 				fmt.Fprintf(&cfg, "public_key=%s\nallowed_ip=%s/32\n", p.Public, p.IP)
 			}
@@ -203,6 +239,9 @@ func (h *Hub) syncPeers(old, next state) error {
 		if !after[k] {
 			fmt.Fprintf(&cfg, "public_key=%s\nremove=true\n", k)
 		}
+	}
+	if h.node != nil {
+		return h.node.sync(old.Networks, next.Networks, cfg.String())
 	}
 	if cfg.Len() > 0 {
 		h.relay.routes.Store(nil)
@@ -238,10 +277,19 @@ func save(path string, s state) error {
 func (h *Hub) commit(networks []Network) error {
 	next := h.state
 	next.Networks = networks
-	select {
-	case <-h.dev.Wait():
-		return ErrEngine
-	default:
+	if h.node == nil {
+		select {
+		case <-h.dev.Wait():
+			return ErrEngine
+		default:
+		}
+	} else {
+		if h.node.failed {
+			return ErrEngine
+		}
+		if err := h.node.preflight(networks); err != nil {
+			return err
+		}
 	}
 	if err := next.validate(); err != nil {
 		return err
@@ -250,11 +298,37 @@ func (h *Hub) commit(networks []Network) error {
 		return ErrStorage
 	}
 	err := h.syncPeers(h.state, next)
-	h.state = next
 	if err != nil {
-		h.dev.Close()
+		if h.node != nil {
+			h.node.failed = true
+			h.node.stop()
+			// A failed add has no usable one-time profile. Don't reserve
+			// that address on restart. Never restore revoked credentials.
+			if added(h.state.Networks, next.Networks) {
+				if save(h.path, h.state) != nil {
+					return ErrStorage
+				}
+				return err
+			}
+		} else {
+			h.dev.Close()
+		}
 	}
+	h.state = next
 	return err
+}
+
+// Each inventory transaction changes at most one network or one peer.
+func added(old, next []Network) bool {
+	if len(next) != len(old) {
+		return len(next) > len(old)
+	}
+	for i, n := range next {
+		if len(n.Peers) > len(old[i].Peers) {
+			return true
+		}
+	}
+	return false
 }
 
 func (h *Hub) Networks() []Network {
@@ -266,6 +340,8 @@ func (h *Hub) Networks() []Network {
 	}
 	return out
 }
+
+func (h *Hub) Inventory() ([]Network, error) { return h.Networks(), nil }
 
 func (h *Hub) Create(name string, p netip.Prefix) (Network, error) {
 	h.mu.Lock()
@@ -340,8 +416,12 @@ func (h *Hub) Enroll(id, name, ip string, monitor bool) (Peer, string, error) {
 		peer = Peer{randomID(), strings.TrimSpace(name), hex.EncodeToString(client.PublicKey().Bytes()), addr, monitor}
 		n.Peers = append(n.Peers, peer)
 		encode := base64.StdEncoding.EncodeToString
+		params := settings(h.state.Headers, true)
+		if h.node != nil {
+			params = settings31(h.state.Protection, true)
+		}
 		profile = fmt.Sprintf("[Interface]\nPrivateKey = %s\nAddress = %s/32\nMTU = 1380\n%s\n[Peer]\nPublicKey = %s\nEndpoint = %s\nAllowedIPs = %s\nPersistentKeepalive = 25\n",
-			encode(client.Bytes()), addr, settings(h.state.Headers, true), encode(server.PublicKey().Bytes()), h.endpoint, n.Prefix)
+			encode(client.Bytes()), addr, params, encode(server.PublicKey().Bytes()), h.endpoint, n.Prefix)
 		return nil
 	})
 	if err != nil {
@@ -354,6 +434,13 @@ func (h *Hub) Enroll(id, name, ip string, monitor bool) (Peer, string, error) {
 func (h *Hub) Handshakes() (map[string]int64, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if h.node != nil {
+		raw, err := h.node.uapi("")
+		if err != nil {
+			return nil, ErrEngine
+		}
+		return parseHandshakes(raw)
+	}
 	select {
 	case <-h.dev.Wait():
 		return nil, ErrEngine
@@ -363,6 +450,10 @@ func (h *Hub) Handshakes() (map[string]int64, error) {
 	if err != nil {
 		return nil, ErrEngine
 	}
+	return parseHandshakes(raw)
+}
+
+func parseHandshakes(raw string) (map[string]int64, error) {
 	out := map[string]int64{}
 	var current string
 	for line := range strings.SplitSeq(raw, "\n") {

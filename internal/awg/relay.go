@@ -10,14 +10,9 @@ import (
 	"github.com/amnezia-vpn/amneziawg-go/tun"
 )
 
-// One transport per process. The library validates each source against its
-// authenticated peer's /32. Only forward to a registered address in the same
-// Orbit network, and only if at least one endpoint is a monitoring station.
-type route struct {
-	network string
-	monitor bool
-}
-type policy map[netip.Addr]route
+// The device authenticates each source against its assigned /32.
+// Forward only between distinct registered addresses in the same network.
+type policy map[netip.Addr]string
 
 type relay struct {
 	routes atomic.Pointer[policy]
@@ -46,7 +41,7 @@ func (r *relay) allowed(p []byte) bool {
 	dst := netip.AddrFrom4([4]byte(p[16:20]))
 	a, ok := (*table)[src]
 	b, found := (*table)[dst]
-	return ok && found && src != dst && a.network == b.network && (a.monitor || b.monitor)
+	return ok && found && src != dst && a == b
 }
 
 func (r *relay) Write(bufs [][]byte, offset int) (int, error) {

@@ -27,7 +27,7 @@ func main() {
 	}
 
 	var zt *ztapi.Client
-	var hub *awg.Hub
+	var hub awg.Controller
 	var err error
 	mode := os.Getenv("ORBIT_ENGINES")
 	switch mode {
@@ -45,11 +45,19 @@ func main() {
 		if err != nil {
 			log.Fatal("ORBIT_AWG_ENDPOINT must be IPv4:port")
 		}
-		hub, err = awg.Open(filepath.Join(cfg.DataDir, "amneziawg.json"), endpoint)
-		if err != nil {
-			log.Fatalf("AmneziaWG startup failed: %v", err)
+		if socket := os.Getenv("ORBIT_AWG_SOCKET"); socket != "" {
+			hub = awg.Connect(socket, endpoint)
+			log.Print("AmneziaWG: independent service")
+		} else {
+			// Pre-0.1.28 Compose files keep their original keys and engine.
+			local, err := awg.Open(filepath.Join(cfg.DataDir, "amneziawg.json"), endpoint)
+			if err != nil {
+				log.Fatalf("AmneziaWG startup failed: %v", err)
+			}
+			defer local.Close()
+			hub = local
+			log.Print("AmneziaWG: embedded legacy engine")
 		}
-		defer hub.Close()
 	}
 
 	users, err := authsvc.NewUserStore(cfg.UsersFile())

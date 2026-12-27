@@ -7,6 +7,7 @@ import (
 )
 
 var errPartialInventory = errors.New("ZeroTier inventory is unavailable")
+var errPartialAWG = errors.New("AmneziaWG inventory is unavailable")
 
 func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	status, err := s.zt.Status()
@@ -23,6 +24,8 @@ func (s *Server) handleListNetworks(w http.ResponseWriter, r *http.Request) {
 	networks, err := s.personalNetworks(currentCaller(r))
 	if err == errPartialInventory {
 		w.Header().Set("X-Orbit-Incomplete", "zerotier")
+	} else if err == errPartialAWG {
+		w.Header().Set("X-Orbit-Incomplete", "amneziawg")
 	} else if err != nil {
 		writeError(w, http.StatusBadGateway, "could not list networks: "+err.Error())
 		return
@@ -51,8 +54,16 @@ func (s *Server) listNetworks(u caller, include func(string) bool) ([]map[string
 		return nil, err
 	}
 	networks := make([]map[string]any, 0, len(ids))
+	var partial error
 	if s.awg != nil {
-		for _, n := range s.awg.Networks() {
+		nets, awgErr := s.awg.Inventory()
+		if awgErr != nil {
+			if s.zt == nil || err != nil {
+				return nil, awgErr
+			}
+			partial = errPartialAWG
+		}
+		for _, n := range nets {
 			if include(n.ID) {
 				networks = append(networks, awgSummary(n))
 			}
@@ -75,7 +86,7 @@ func (s *Server) listNetworks(u caller, include func(string) bool) ([]map[string
 		net["engine"] = "zerotier"
 		networks = append(networks, u.networkView(net))
 	}
-	return networks, nil
+	return networks, partial
 }
 
 type createNetworkRequest struct {
@@ -106,6 +117,10 @@ func (s *Server) handleCreateNetwork(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleGetNetwork(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	net, err := s.network(id)
+	if isAWG(id) && err != nil && err != errNetworkMissing {
+		networkError(w, err)
+		return
+	}
 	if err != nil {
 		writeError(w, http.StatusNotFound, "network not found")
 		return

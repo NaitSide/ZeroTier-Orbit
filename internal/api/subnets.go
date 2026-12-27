@@ -88,7 +88,11 @@ func (s *Server) occupied(except string) ([]span, error) {
 	if s.awg != nil {
 		ep := ipNumber(s.awg.Address())
 		used = append(used, span{ep, ep})
-		for _, n := range s.awg.Networks() {
+		nets, err := s.awg.Inventory()
+		if err != nil {
+			return nil, errInventory
+		}
+		for _, n := range nets {
 			used = append(used, prefixSpan(n.Prefix))
 		}
 	}

@@ -412,21 +412,29 @@ async function checkAwg(browser, baseURL, mode) {
   await dialog.locator('#wizard-name').fill('AWG lab')
   await dialog.getByText('10.0.77.1 – 10.0.77.254', { exact: true }).waitFor()
   await dialog.getByRole('button', { name: 'Создать', exact: true }).click()
+  await page.getByText('Активность сети', { exact: true }).waitFor()
+  await page.getByText(/Пакетов получено/).waitFor()
+  await page.getByRole('tab', { name: 'Участники' }).click()
   await page.getByRole('button', { name: 'Добавить устройство' }).click()
   await dialog.locator('#device-name').fill('station')
   await dialog.locator('#device-ip').fill('10.0.77.1')
-  await dialog.locator('label[for=device-monitor]').click()
+  assert.equal(await dialog.locator('#device-monitor').count(), 0)
   const file = page.waitForEvent('download')
   await dialog.getByRole('button', { name: 'Создать и скачать профиль' }).click()
   const download = await file
   assert.match(download.suggestedFilename(), /^orbit-[a-f0-9]{8}\.conf$/)
   const text = fs.readFileSync(await download.path(), 'utf8')
   assert(text.includes('Address = 10.0.77.1/32') && text.includes('AllowedIPs = 10.0.77.0/24'))
+  if (process.env.ORBIT_TEST_AWG_SOCKET) {
+    assert(text.includes('HeaderProtectionKey = ') && text.includes('RandomTrailers = on'))
+    assert(!text.includes('DNS =') && !text.includes('0.0.0.0/0'))
+  }
   await download.delete()
   await page.reload()
   const row = page.getByRole('row').filter({ hasText: 'station' })
-  await row.getByText('Станция мониторинга').waitFor()
-  await row.getByText('Ещё не подключалось').waitFor()
+  await page.locator('.map button').filter({ hasText: 'station' }).click()
+  await row.getByText('Не в сети').waitFor()
+  await row.getByText('Нет с запуска сервера').waitFor()
   await row.getByRole('button', { name: 'Отозвать доступ' }).click()
   await page.getByRole('alertdialog').getByRole('button', { name: 'Отозвать доступ' }).click()
   await row.waitFor({ state: 'detached' })
@@ -452,8 +460,9 @@ async function main() {
     await new Promise(resolve => reservation.close(resolve))
     const baseURL = 'http://' + address
     const mode = process.argv[3] || 'zerotier'
-    let endpoint = ''
-    if (mode !== 'zerotier') {
+    const socket = process.env.ORBIT_TEST_AWG_SOCKET || ''
+    let endpoint = socket ? process.env.ORBIT_TEST_AWG_ENDPOINT : ''
+    if (mode !== 'zerotier' && !socket) {
       const udp = require('node:dgram').createSocket('udp4')
       udp.bind(0, '127.0.0.1')
       await once(udp, 'listening')
@@ -462,7 +471,7 @@ async function main() {
     }
     child = spawn(binary, [], {
       cwd: dir, windowsHide: true, stdio: 'ignore',
-      env: { ...process.env, ORBIT_DATA_DIR: dir, ORBIT_ENGINES: mode, ORBIT_AWG_ENDPOINT: endpoint,
+      env: { ...process.env, ORBIT_DATA_DIR: dir, ORBIT_ENGINES: mode, ORBIT_AWG_ENDPOINT: endpoint, ORBIT_AWG_SOCKET: socket,
         ORBIT_ZT_AUTHTOKEN: mode === 'amneziawg' ? path.join(dir, 'absent') : token, ORBIT_LISTEN: address,
         ORBIT_ZT_URL: 'http://' + controller, ORBIT_GATEWAY_SOCKET: '', ORBIT_OWNER: '' },
     })

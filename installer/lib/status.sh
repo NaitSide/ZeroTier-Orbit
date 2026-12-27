@@ -191,6 +191,15 @@ status_print_orbit_block() {
     amneziawg) echo "- Движок: AmneziaWG" ;;
     *) echo "- Движок: ZeroTier" ;;
   esac
+  if [[ "$mode" == both || "$mode" == amneziawg ]]; then
+    if orbit_inspect '{{range .Config.Env}}{{println .}}{{end}}' | grep -Fxq 'ORBIT_AWG_SOCKET=/run/orbit-awg/orbit.sock'; then
+      local node_health
+      node_health="$(run_sudo_quiet docker inspect -f '{{.State.Health.Status}}' orbit_awg 2>/dev/null || true)"
+      echo "- Отдельный узел orbit_awg (3.1): ${node_health:-недоступен}"
+    else
+      echo "- Встроенный AmneziaWG работает вместе с панелью."
+    fi
+  fi
   echo "- Файлы: ${NAIT_ORBIT_CONTAINER_DIR}"
   if [[ "${state}" == running ]]; then
     if orbit_local_only && orbit_healthy 2>/dev/null; then

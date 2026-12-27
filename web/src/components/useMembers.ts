@@ -5,7 +5,7 @@ import { language } from '../i18n'
 import type { Peer } from './peerStatus'
 
 export interface Member {
-  monitor?: boolean
+  recentHandshake?: boolean
   handshake?: number
   address: string
   name: string
@@ -22,6 +22,7 @@ const maxAge = 2 * interval
 // One snapshot per network detail view. Both tabs use the same request and clock.
 export function useMembers(networkId: string) {
   const members = ref<Member[]>([])
+  const udp = ref<{port: string; rx: string; tx: string}>()
   const loading = ref(false)
   const loaded = ref(false)
   const failed = ref(false)
@@ -51,12 +52,14 @@ export function useMembers(networkId: string) {
     request = current
     loading.value = true
     try {
-      const { data } = await api.get<Member[]>('/networks/' + networkId + '/members', {
+      const { data, headers } = await api.get<Member[]>('/networks/' + networkId + '/members', {
         signal: current.signal, timeout: 25_000,
       })
       if (current.signal.aborted) return
       if (!Array.isArray(data)) throw new Error('Invalid member list')
       const unavailable = data.some(member => member.peerUnavailable)
+      const port = headers['x-orbit-udp-port']
+      udp.value = port ? { port, rx: headers['x-orbit-udp-rx'], tx: headers['x-orbit-udp-tx'] } : undefined
       members.value = data
       loaded.value = true
       failed.value = false
@@ -104,7 +107,7 @@ export function useMembers(networkId: string) {
     document.removeEventListener('visibilitychange', poll)
   })
 
-  return { members, loading, loaded, failed, denied, stale, lastUpdate, reload }
+  return { members, udp, loading, loaded, failed, denied, stale, lastUpdate, reload }
 }
 
 export type MemberList = ReturnType<typeof useMembers>

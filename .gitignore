@@ -12,3 +12,6 @@ amneziawg.json
 .awg-*
 orbit.conf
 orbit-*.conf
+awg-state/
+awg-control/
+/releases/*/Orbit-*.tar.gz
