@@ -97,10 +97,10 @@ async function createOrganization() {
           </router-link>
         </nav>
 
-        <nav class="nav-section">
+        <nav v-if="orgs.organizations.length" class="nav-section">
           <div class="nav-label-row">
-            <p class="nav-label">{{ t('Organizations') }}</p>
-            <button v-if="auth.owner" class="nav-add" type="button" :aria-label="t('New organization')" @click="createOrgOpen = true">
+            <p class="nav-label">{{ t('Network groups') }}</p>
+            <button v-if="auth.owner" class="nav-add" type="button" :aria-label="t('Create group')" @click="createOrgOpen = true">
               <i class="pi pi-plus" />
             </button>
           </div>
@@ -110,9 +110,8 @@ async function createOrganization() {
             :to="{ name: 'organization', params: { id: org.id } }"
             class="nav-link"
           >
-            <i class="pi pi-building" /><span>{{ org.name }}</span>
+            <i class="pi pi-folder" /><span>{{ org.name }}</span>
           </router-link>
-          <p v-if="orgs.loaded && orgs.organizations.length === 0" class="nav-empty">{{ t('No organizations yet') }}</p>
         </nav>
 
         <nav v-if="auth.owner" class="nav-section">
@@ -144,7 +143,7 @@ async function createOrganization() {
       <slot />
     </main>
 
-    <Dialog v-if="auth.owner" v-model:visible="createOrgOpen" :header="t('New organization')" modal :style="{ width: 'min(420px, 92vw)' }">
+    <Dialog v-if="auth.owner" v-model:visible="createOrgOpen" :header="t('Create group')" modal :style="{ width: 'min(420px, 92vw)' }">
       <div class="zp-field">
         <label for="newOrgName">{{ t('Name') }}</label>
         <InputText id="newOrgName" v-model="newOrgName" fluid autofocus @keyup.enter="createOrganization" />

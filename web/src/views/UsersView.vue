@@ -121,7 +121,7 @@ function confirmDelete(user: PanelUser) {
     <div class="zp-page-header">
       <div>
         <h1>{{ t('Panel users') }}</h1>
-        <p class="zp-page-subtitle">{{ t('Add a user to an organization to share its networks.') }}</p>
+        <p class="zp-page-subtitle">{{ t('Add a user to a group to share its networks.') }}</p>
       </div>
       <Button :label="t('Add user')" icon="pi pi-plus" @click="createOpen = true" />
     </div>

@@ -42,20 +42,48 @@ func (s *Server) handleListOrganizations(w http.ResponseWriter, r *http.Request)
 	writeJSON(w, 200, orgs)
 }
 
+func (s *Server) checkGroupNetwork(w http.ResponseWriter, id string) bool {
+	if !networkIDPattern.MatchString(id) {
+		writeError(w, 400, "Invalid network or member ID.")
+		return false
+	}
+	if _, err := s.zt.GetNetwork(id); err != nil {
+		writeError(w, 404, "network not found")
+		return false
+	}
+	return true
+}
+
 func (s *Server) handleCreateOrganization(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Name string `json:"name"`
+		Name      string `json:"name"`
+		NetworkID string `json:"networkId"`
 	}
-	if err := decodeJSON(r, &req); err != nil || req.Name == "" {
+	if err := decodeJSON(r, &req); err != nil || strings.TrimSpace(req.Name) == "" {
 		writeError(w, 400, "organization name is required")
 		return
 	}
-	org, err := s.orgs.Create(req.Name, userFromContext(r))
+	if req.NetworkID != "" {
+		s.networkMu.Lock()
+		defer s.networkMu.Unlock()
+		if !s.checkGroupNetwork(w, req.NetworkID) {
+			return
+		}
+	}
+	org, err := s.orgs.CreateWithNetwork(strings.TrimSpace(req.Name), userFromContext(r), req.NetworkID)
+	if err == orgsvc.ErrNetworkMoved {
+		writeError(w, 409, "network group changed")
+		return
+	}
+
 	if err != nil {
 		writeError(w, 500, "could not create organization")
 		return
 	}
 	s.audit.Record(userFromContext(r), "created organization", org.Name, "")
+	if req.NetworkID != "" {
+		s.audit.Record(userFromContext(r), "assigned network to organization", req.NetworkID+" to "+org.Name, "")
+	}
 	writeJSON(w, 201, org)
 }
 
@@ -184,15 +212,23 @@ func (s *Server) handleAssignNetworkToOrg(w http.ResponseWriter, r *http.Request
 		return
 	}
 	id := r.PathValue("nwid")
-	if !networkIDPattern.MatchString(id) {
-		writeError(w, 400, "Invalid network or member ID.")
+	if !s.checkGroupNetwork(w, id) {
 		return
 	}
-	if _, err := s.zt.GetNetwork(id); err != nil {
-		writeError(w, 404, "network not found")
-		return
+	var source *string
+	if r.URL.Query().Has("from") {
+		value := r.URL.Query().Get("from")
+		source = &value
 	}
-	if err := s.orgs.AssignNetwork(org.ID, id); err != nil {
+	if err := s.orgs.AssignNetworkFrom(org.ID, id, source); err != nil {
+		if err == orgsvc.ErrNetworkMoved {
+			writeError(w, 409, "network group changed")
+			return
+		}
+		if err == orgsvc.ErrNotFound {
+			writeError(w, 404, "organization not found")
+			return
+		}
 		writeError(w, 500, "could not assign network")
 		return
 	}

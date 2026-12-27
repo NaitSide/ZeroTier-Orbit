@@ -19,6 +19,7 @@ import (
 
 var (
 	ErrNotFound      = errors.New("organization not found")
+	ErrNetworkMoved  = errors.New("network group changed")
 	ErrAlreadyMember = errors.New("user is already a member")
 	ErrNotMember     = errors.New("user is not a member")
 	ErrForbidden     = errors.New("insufficient role")
@@ -133,6 +134,11 @@ func (s *Store) Get(id string) (*Organization, error) {
 // Create makes a new organization with the given user as its first
 // (admin) member.
 func (s *Store) Create(name, creatorUsername string) (*Organization, error) {
+	return s.CreateWithNetwork(name, creatorUsername, "")
+}
+
+// CreateWithNetwork optionally binds a personal network in the same store write.
+func (s *Store) CreateWithNetwork(name, creatorUsername, networkID string) (*Organization, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	st, err := s.load()
@@ -146,6 +152,12 @@ func (s *Store) Create(name, creatorUsername string) (*Organization, error) {
 		CreatedAt:  time.Now(),
 		Members:    []Member{{Username: creatorUsername, Role: RoleAdmin}},
 		NetworkIDs: []string{},
+	}
+	if networkID != "" {
+		if !matchesSource(st.Organizations, networkID, "") {
+			return nil, ErrNetworkMoved
+		}
+		org.NetworkIDs = append(org.NetworkIDs, networkID)
 	}
 	st.Organizations[org.ID] = org
 	if err := s.save(st); err != nil {
@@ -271,11 +283,28 @@ func (s *Store) RemoveMember(orgID, username string) error {
 // AssignNetwork links a ZeroTier network ID to an organization. A
 // network may belong to at most one organization at a time.
 func (s *Store) AssignNetwork(orgID, networkID string) error {
+	return s.AssignNetworkFrom(orgID, networkID, nil)
+}
+
+func matchesSource(groups map[string]*Organization, networkID, source string) bool {
+	for id, org := range groups {
+		if slices.Contains(org.NetworkIDs, networkID) {
+			return id == source
+		}
+	}
+	return source == ""
+}
+
+// A nil source preserves the unconditional move used by older API clients.
+func (s *Store) AssignNetworkFrom(orgID, networkID string, source *string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	st, err := s.load()
 	if err != nil {
 		return err
+	}
+	if source != nil && !matchesSource(st.Organizations, networkID, *source) {
+		return ErrNetworkMoved
 	}
 	for _, org := range st.Organizations {
 		org.NetworkIDs = removeString(org.NetworkIDs, networkID)

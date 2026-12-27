@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { organizationCounts, t } from '../i18n'
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useToast } from 'primevue/usetoast'
 import { useConfirm } from 'primevue/useconfirm'
@@ -17,6 +17,7 @@ import TabPanel from 'primevue/tabpanel'
 import DataTable from 'primevue/datatable'
 import Column from 'primevue/column'
 import Button from 'primevue/button'
+import GroupNetworkDialog from '../components/GroupNetworkDialog.vue'
 import NetworkWizard from '../components/NetworkWizard.vue'
 import Tag from 'primevue/tag'
 import Dialog from 'primevue/dialog'
@@ -69,7 +70,7 @@ async function load() {
       orgs.clear()
       void orgs.load().catch(() => { /* Keep inaccessible organizations out of the menu. */ })
     }
-    loadError.value = t(errorMessage(err, 'Could not load organization'))
+    loadError.value = t(errorMessage(err, 'Could not load group'))
   } finally {
     loading.value = false
   }
@@ -86,7 +87,18 @@ function openNetwork(network: { nwid: string }) {
 const actions = ref<InstanceType<typeof Menu>>()
 const selected = ref<NetworkSummary>()
 const moving = ref<NetworkSummary>()
-const targetId = ref('')
+const addingExisting = ref(false)
+const addMenu = ref<InstanceType<typeof Menu>>()
+const addActions = computed(() => [
+  { label: t('Create network'), icon: 'pi pi-plus', command: () => { createNetOpen.value = true } },
+  { label: t('Select existing network'), icon: 'pi pi-list', command: () => { addingExisting.value = true } },
+])
+
+function groupChanged() {
+  moving.value = undefined
+  addingExisting.value = false
+  void load()
+}
 const draftName = ref('')
 const saving = ref(false)
 
@@ -100,7 +112,6 @@ async function change(write: () => Promise<unknown>, removed = false) {
   saving.value = true
   try {
     await write()
-    moving.value = undefined
     if (removed) {
       orgs.organizations = orgs.organizations.filter(item => item.id !== orgId)
       if (!requests.signal.aborted) await router.replace({ name: 'networks' })
@@ -139,12 +150,11 @@ function confirmRemoval(path: string, header: string, message: string, detach = 
 function networkActions(network: NetworkSummary) {
   const label = (network.name || t('Network')) + ' · ' + network.nwid
   return [
-    { label: t('Move to another organization'), icon: 'pi pi-arrow-right', command: () => {
-      targetId.value = ''
+    { label: t('Move to another group'), icon: 'pi pi-arrow-right', command: () => {
       moving.value = network
     } },
-    { label: t('Remove from organization'), icon: 'pi pi-minus-circle', command: () =>
-      confirmRemoval(`/organizations/${orgId}/networks/${network.nwid}`, t('Remove from organization'),
+    { label: t('Remove from group'), icon: 'pi pi-minus-circle', command: () =>
+      confirmRemoval(`/organizations/${orgId}/networks/${network.nwid}`, t('Remove from group'),
         label + '. ' + t('The network will stay in My networks.'), true) },
     { separator: true },
     { label: t('Delete network'), icon: 'pi pi-trash', command: () =>
@@ -152,17 +162,11 @@ function networkActions(network: NetworkSummary) {
   ]
 }
 
-function moveNetwork() {
-  const network = moving.value
-  if (!network || !targetId.value || targetId.value === orgId || saving.value) return
-  void change(() => api.post(`/organizations/${targetId.value}/networks/${network.nwid}`))
-}
-
 function deleteOrganization() {
   if (!org.value || saving.value) return
-  confirmRemoval(`/organizations/${orgId}`, t('Delete organization'),
+  confirmRemoval(`/organizations/${orgId}`, t('Delete group'),
     org.value.name + ' · ' + t('Networks') + ' (' + networks.value.length + '). ' +
-    t('Networks will stay in My networks. Members will lose access through this organization.'))
+    t('Networks will stay in My networks. Members will lose access through this group.'))
 }
 
 const addMemberOpen = ref(false)
@@ -252,12 +256,13 @@ function removeMember(member: OrgMember) {
           <TabPanel value="networks">
             <div class="zp-row-between" style="margin-bottom: 12px">
               <span />
-              <Button v-if="auth.owner" :label="t('Add network')" icon="pi pi-plus" size="small" @click="createNetOpen = true" />
+              <Button v-if="auth.owner" :label="t('Add network')" icon="pi pi-angle-down" iconPos="right"
+                size="small" aria-haspopup="menu" @click="addMenu?.toggle($event)" />
             </div>
             <div class="zp-card" style="padding: 0">
               <div v-if="networks.length === 0" class="zp-empty">
                 <i class="pi pi-sitemap" style="font-size: 26px; opacity: 0.4" />
-                <p>{{ t('No networks in this organization yet.') }}</p>
+                <p>{{ t('No networks in this group yet.') }}</p>
               </div>
               <DataTable v-else :value="networks" @row-click="(e) => openNetwork(e.data)" row-hover style="cursor: pointer">
                 <Column field="name" :header="t('Name')" />
@@ -305,12 +310,12 @@ function removeMember(member: OrgMember) {
           <TabPanel v-if="auth.owner" value="settings">
             <form class="zp-card" @submit.prevent="rename">
               <div class="zp-field">
-                <label for="org-name">{{ t('Organization name') }}</label>
+                <label for="org-name">{{ t('Group name') }}</label>
                 <InputText id="org-name" v-model="draftName" fluid />
               </div>
               <div class="zp-row-between" style="margin-top: 16px; flex-wrap: wrap; gap: 12px">
                 <Button type="submit" :label="t('Save')" :disabled="saving || !draftName.trim() || draftName.trim() === org.name" />
-                <Button type="button" severity="danger" outlined :label="t('Delete organization')" :disabled="saving" @click="deleteOrganization" />
+                <Button type="button" severity="danger" outlined :label="t('Delete group')" :disabled="saving" @click="deleteOrganization" />
               </div>
             </form>
           </TabPanel>
@@ -319,15 +324,11 @@ function removeMember(member: OrgMember) {
     </template>
 
     <Menu v-if="auth.owner" ref="actions" :model="selected ? networkActions(selected) : []" popup />
-    <Dialog v-if="auth.owner" :visible="!!moving" @update:visible="moving = undefined" :header="t('Move to another organization')" modal style="width: min(420px, 94vw)">
-      <p>{{ moving?.name }} · {{ moving?.nwid }}</p>
-      <Select v-model="targetId" :options="orgs.organizations.filter(item => item.id !== orgId)" optionLabel="name" optionValue="id"
-        :placeholder="t('Select organization')" :emptyMessage="t('Create another organization first')" :aria-label="t('Organization')" fluid />
-      <div class="zp-row" style="justify-content: flex-end; margin-top: 14px">
-        <Button :label="t('Cancel')" severity="secondary" outlined @click="moving = undefined" />
-        <Button :label="t('Move')" :disabled="!targetId" :loading="saving" @click="moveNetwork" />
-      </div>
-    </Dialog>
+    <Menu v-if="auth.owner" ref="addMenu" :model="addActions" popup />
+    <GroupNetworkDialog v-if="auth.owner && moving" :network="{ ...moving, groupId: orgId, organization: org?.name }"
+      @close="moving = undefined" @changed="groupChanged" />
+    <GroupNetworkDialog v-if="auth.owner && addingExisting && org" :group="org"
+      @close="addingExisting = false" @changed="groupChanged" />
 
     <NetworkWizard v-if="auth.owner && createNetOpen" :org-id="orgId" @close="createNetOpen = false" @created="openNetwork" />
 
@@ -338,7 +339,7 @@ function removeMember(member: OrgMember) {
           :loading="loadingUsers" :placeholder="t('Select a user')" :emptyMessage="t('No users available')" />
         <small v-if="!loadingUsers && !availableUsers.length">{{ t('No users available') }}</small>
       </div>
-      <p class="zp-page-subtitle">{{ t('This user can view the networks and devices in this organization.') }}</p>
+      <p class="zp-page-subtitle">{{ t('This user can view the networks and devices in this group.') }}</p>
       <div class="zp-row" style="justify-content: flex-end; margin-top: 10px">
         <Button :label="t('Cancel')" severity="secondary" outlined @click="addMemberOpen = false" />
         <Button :label="t('Add')" :disabled="!newMemberName" :loading="addingMember" @click="addMember" />

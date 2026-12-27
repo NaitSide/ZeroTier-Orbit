@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { t } from '../i18n'
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useOrgsStore } from '../stores/orgs'
 import { useRouter } from 'vue-router'
 import { useToast } from 'primevue/usetoast'
@@ -9,6 +9,10 @@ import DataTable from 'primevue/datatable'
 import Column from 'primevue/column'
 import Button from 'primevue/button'
 import { directSubnets, type NetworkRoute } from '../components/subnet'
+import { useConfirm } from 'primevue/useconfirm'
+import ConfirmDialog from 'primevue/confirmdialog'
+import Menu from 'primevue/menu'
+import GroupNetworkDialog from '../components/GroupNetworkDialog.vue'
 import NetworkWizard from '../components/NetworkWizard.vue'
 import Tag from 'primevue/tag'
 import { useAuthStore } from '../stores/auth'
@@ -21,9 +25,11 @@ interface NetworkSummary {
   private: boolean
   memberCount: number
   organization?: string
+  groupId?: string
   routes?: NetworkRoute[]
 }
 
+const confirm = useConfirm()
 const router = useRouter()
 const toast = useToast()
 
@@ -48,7 +54,7 @@ async function loadNetworks() {
     const byId = new Map(personal.map(network => [network.nwid, network]))
     const results = await Promise.allSettled(orgs.organizations.map(async org => {
       const { data } = await api.get<NetworkSummary[]>(`/organizations/${encodeURIComponent(org.id)}/networks`)
-      return data.map(network => ({ ...network, organization: org.name }))
+      return data.map(network => ({ ...network, organization: org.name, groupId: org.id }))
     }))
     for (const result of results) {
       if (result.status === 'rejected') {
@@ -86,6 +92,45 @@ function dismissWizard() {
   firstRun.value = false
 }
 
+const showGroup = computed(() => networks.value.some(network => network.groupId))
+const actions = ref<InstanceType<typeof Menu>>()
+const selected = ref<NetworkSummary>()
+const operation = ref<'create' | 'assign'>()
+
+function showActions(event: Event, network: NetworkSummary) {
+  selected.value = network
+  actions.value?.toggle(event)
+}
+
+const networkActions = computed(() => {
+  const network = selected.value
+  if (!network) return []
+  if (!network.groupId) {
+    const create = { label: t('Create group'), icon: 'pi pi-folder-plus', command: () => { operation.value = 'create' } }
+    return orgs.organizations.length ? [
+      { label: t('Add to group'), icon: 'pi pi-folder', command: () => { operation.value = 'assign' } },
+      create,
+    ] : [create]
+  }
+  return [
+    { label: t('Move to another group'), icon: 'pi pi-arrow-right', command: () => { operation.value = 'assign' } },
+    { label: t('Remove from group'), icon: 'pi pi-minus-circle', command: () => confirm.require({
+      group: 'my-networks', header: t('Remove from group'),
+      message: [network.name, network.nwid, network.organization, t('Group members will lose access to this network in Orbit.')].join(' · '),
+      acceptProps: { label: t('Detach'), severity: 'danger' },
+      rejectProps: { label: t('Cancel'), severity: 'secondary', outlined: true },
+      accept: async () => {
+        try {
+          await api.delete('/organizations/' + network.groupId + '/networks/' + network.nwid)
+          await loadNetworks()
+        } catch (err) {
+          toast.add({ severity: 'error', summary: t('Could not save changes'), detail: t(errorMessage(err)), life: 5000 })
+        }
+      },
+    }) },
+  ]
+})
+
 function openNetwork(network: { nwid: string }) {
   router.push({ name: 'network-detail', params: { id: network.nwid } })
 }
@@ -97,7 +142,7 @@ function openNetwork(network: { nwid: string }) {
       <h1>{{ t('My networks') }}</h1>
       <span v-if="!auth.owner" class="zp-page-subtitle">{{ t('View only') }}</span>
       <div v-else class="zp-actions">
-        <Button :label="t('Add network')" icon="pi pi-plus" @click="createDialogOpen = true" />
+        <Button :label="t('Create network')" icon="pi pi-plus" @click="createDialogOpen = true" />
       </div>
     </div>
 
@@ -113,7 +158,7 @@ function openNetwork(network: { nwid: string }) {
       <div v-else-if="networks.length === 0 && !incomplete" class="zp-empty">
         <i class="pi pi-sitemap" style="font-size: 28px; opacity: 0.4" />
         <p>{{ auth.owner ? t('No networks yet. Create one to get started.') : t('No networks have been shared with you yet.') }}</p>
-        <Button v-if="auth.owner" :label="t('Add network')" icon="pi pi-plus" @click="createDialogOpen = true" />
+        <Button v-if="auth.owner" :label="t('Create network')" icon="pi pi-plus" @click="createDialogOpen = true" />
       </div>
 
       <DataTable v-else-if="networks.length" :value="networks" data-key="nwid" @row-click="(e) => openNetwork(e.data)" row-hover style="cursor: pointer">
@@ -122,8 +167,8 @@ function openNetwork(network: { nwid: string }) {
             <span style="font-weight: 550">{{ data.name || t('(unnamed)') }}</span>
           </template>
         </Column>
-        <Column field="organization" :header="t('Organization')">
-          <template #body="{ data }">{{ data.organization ?? t('Without organization') }}</template>
+        <Column v-if="showGroup" field="organization" :header="t('Group')">
+          <template #body="{ data }">{{ data.organization ?? '—' }}</template>
         </Column>
         <Column field="nwid" :header="t('Network ID')">
           <template #body="{ data }">
@@ -142,9 +187,21 @@ function openNetwork(network: { nwid: string }) {
           </template>
         </Column>
         <Column field="memberCount" :header="t('Members')" />
+        <Column v-if="auth.owner" header="" style="width: 48px">
+          <template #body="{ data }">
+            <Button icon="pi pi-ellipsis-v" text rounded aria-haspopup="menu" :disabled="incomplete"
+              :aria-label="t('Network actions') + ' · ' + (data.name || data.nwid)" @click.stop="showActions($event, data)" />
+          </template>
+        </Column>
       </DataTable>
     </div>
 
+    <template v-if="auth.owner">
+      <ConfirmDialog group="my-networks" />
+      <Menu ref="actions" :model="networkActions" popup />
+      <GroupNetworkDialog v-if="operation && selected" :network="selected" :create="operation === 'create'"
+        @close="operation = undefined" @changed="operation = undefined; loadNetworks()" />
+    </template>
     <NetworkWizard v-if="auth.owner && createDialogOpen" :first-run="firstRun" @close="dismissWizard" @created="openNetwork" />
   </div>
 </template>

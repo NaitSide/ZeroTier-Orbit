@@ -41,9 +41,9 @@ async function create() {
     const { data } = await api.post('/networks', { name: name.value.trim(), subnet: plan.value.target })
     if (props.orgId) {
       try {
-        await api.post('/organizations/' + encodeURIComponent(props.orgId) + '/networks/' + data.nwid)
+        await api.post('/organizations/' + encodeURIComponent(props.orgId) + '/networks/' + data.nwid, null, { params: { from: '' } })
       } catch {
-        toast.add({ severity: 'warn', summary: t('Network created but not assigned to the organization.'), life: 7000 })
+        toast.add({ severity: 'warn', summary: t('Network created but not assigned to the group.'), life: 7000 })
         emit('created', data)
         emit('close')
         return
@@ -59,7 +59,7 @@ async function create() {
 </script>
 
 <template>
-  <Dialog :visible="true" modal :header="firstRun ? t('Create your first network') : t('Add network')"
+  <Dialog :visible="true" modal :header="firstRun ? t('Create your first network') : t('Create network')"
     :style="{ width: 'min(510px, 94vw)' }" :closable="!saving" :close-on-escape="!saving" @update:visible="emit('close')">
     <form @submit.prevent="create">
       <p class="hint"><i class="pi pi-lock" /> {{ t('Private network. You approve each device.') }}</p>

@@ -188,8 +188,14 @@ func TestOwnerAndViewers(t *testing.T) {
 		t.Fatal("rename failed")
 	}
 	expectAccess(t, doJSON(t, viewer, "GET", e.url(net+first), nil), 200)
+	admin("POST", nb+"/"+first+"?from=", nil, 409)
+	admin("POST", orgs, map[string]string{"name": "Conflict", "networkId": first}, 409)
+	if strings.Contains(admin("GET", orgs, nil, 200), "Conflict") {
+		t.Fatal("failed assignment left an empty group")
+	}
 	// Moving a network or removing membership must affect the very next request.
-	admin("POST", nb+"/"+first, nil, 200)
+	admin("POST", nb+"/"+first+"?from="+a.ID, nil, 200)
+	admin("POST", na+"/"+first+"?from="+a.ID, nil, 409)
 	expectAccess(t, doJSON(t, viewer, "GET", e.url(net+first), nil), 403)
 	expectAccess(t, doBearer(t, viewerToken, "GET", e.url(net+first), nil), 403)
 	admin("POST", orgs+"/"+b.ID+"/members", map[string]string{"username": "viewer", "role": "ADMIN"}, 200)

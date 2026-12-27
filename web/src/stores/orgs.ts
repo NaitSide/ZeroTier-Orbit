@@ -34,9 +34,9 @@ export const useOrgsStore = defineStore('orgs', {
       this.organizations = data
       this.loaded = true
     },
-    async create(name: string) {
+    async create(name: string, networkId?: string) {
       const generation = this.generation
-      const { data } = await api.post<Organization>('/organizations', { name })
+      const { data } = await api.post<Organization>('/organizations', { name, networkId })
       if (generation === this.generation) this.organizations.push(data)
       return data
     },
