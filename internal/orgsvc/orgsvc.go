@@ -12,6 +12,7 @@ import (
 	"errors"
 	"os"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 )
@@ -105,6 +106,13 @@ func (s *Store) Visible(username string, owner bool) ([]*Organization, error) {
 			out = append(out, org)
 		}
 	}
+	// Keep the sidebar in creation order after a reload, including identical timestamps.
+	slices.SortFunc(out, func(a, b *Organization) int {
+		if order := a.CreatedAt.Compare(b.CreatedAt); order != 0 {
+			return order
+		}
+		return strings.Compare(a.ID, b.ID)
+	})
 	return out, nil
 }
 
@@ -144,6 +152,21 @@ func (s *Store) Create(name, creatorUsername string) (*Organization, error) {
 		return nil, err
 	}
 	return org, nil
+}
+
+func (s *Store) Rename(id, name string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	st, err := s.load()
+	if err != nil {
+		return err
+	}
+	org, ok := st.Organizations[id]
+	if !ok {
+		return ErrNotFound
+	}
+	org.Name = name
+	return s.save(st)
 }
 
 func (s *Store) Delete(id string) error {

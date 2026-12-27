@@ -8,7 +8,8 @@ import Button from 'primevue/button'
 
 interface Moon { id: string; endpoint: string; file: string }
 const moons = ref<Moon[]>([])
-const loading = ref(true)
+const loading = ref(false)
+const initial = ref(true)
 const failed = ref(false)
 const folders = {
   Windows: 'C:\\ProgramData\\ZeroTier\\One\\moons.d\\',
@@ -23,13 +24,15 @@ function formatEndpoint(endpoint: string) {
 }
 
 async function load() {
+  if (loading.value) return
   loading.value = true
-  failed.value = false
   try {
     moons.value = (await api.get<Moon[]>('/moons')).data
+    failed.value = false
   } catch {
     failed.value = true
   } finally {
+    initial.value = false
     loading.value = false
   }
 }
@@ -45,10 +48,11 @@ onMounted(load)
     <div class="zp-card">
       <p class="zp-card-title">Moon</p>
       <p>{{ t('A Moon helps devices find each other. It does not grant network access.') }}</p>
-      <p v-if="loading" role="status">{{ t('Loading…') }}</p>
-      <p v-else-if="failed" role="alert">{{ t('Could not load Moon data. Check the Orbit installation.') }}</p>
+      <p v-if="initial" role="status">{{ t('Loading…') }}</p>
+      <p v-else-if="failed && !moons.length" role="alert">{{ t('Could not load Moon data. Check the Orbit installation.') }}</p>
       <p v-else-if="!moons.length">{{ t('No Moon file available. On the controller, open installer → 4, then refresh this page.') }}</p>
-      <section v-else v-for="moon in moons" :key="moon.id">
+      <p v-if="failed && moons.length" role="alert">{{ t('Could not load Moon data. Check the Orbit installation.') }}</p>
+      <section v-for="moon in moons" :key="moon.id">
         <div class="moon-details">
           <CopyValue label="Moon ID" :value="moon.id" />
           <CopyValue :label="t('Moon address (IP:port)')" :value="formatEndpoint(moon.endpoint)" />

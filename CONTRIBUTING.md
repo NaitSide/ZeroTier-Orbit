@@ -1,14 +1,14 @@
-# Contributing to ztpanel
+# Contributing to Orbit
 
-Thanks for considering a contribution. ztpanel is a small project and
+Thanks for considering a contribution. Orbit is a small project and
 this is meant to stay a short document.
 
 ## Setup
 
 ```sh
-npm --prefix web install
+npm --prefix web ci
 npm --prefix web run build   # builds web/dist, which the Go binary embeds
-go build ./cmd/ztpanel
+go build ./cmd/orbit
 ```
 
 You'll need a real or fake ZeroTier controller to run it against. For
@@ -27,14 +27,14 @@ npm --prefix web run build   # frontend: type-checks and builds
 `internal/api`'s tests run the full HTTP server against the in-memory
 fake controller mentioned above, so nothing external is required.
 
-If you touch `cmd/ztpanel/main.go`'s routing, `go test` alone won't
+If you touch `cmd/orbit/main.go`'s routing, `go test` alone won't
 catch a mistake there: those tests exercise `internal/api.Server`
 directly via `httptest.NewServer`, bypassing the outer mux entirely.
 Build the real binary and curl it:
 
 ```sh
-go build -o /tmp/ztpanel ./cmd/ztpanel
-ZTPANEL_DATA_DIR=/tmp/ztpanel-data ZTPANEL_ZT_AUTHTOKEN=/path/to/any/file ./tmp/ztpanel &
+go build -o /tmp/orbit ./cmd/orbit
+ORBIT_DATA_DIR=/tmp/orbit-data ORBIT_ZT_AUTHTOKEN=/path/to/any/file /tmp/orbit &
 curl -s localhost:8787/healthz
 ```
 

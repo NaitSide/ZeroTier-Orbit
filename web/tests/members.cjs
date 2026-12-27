@@ -112,8 +112,10 @@ async function scenarios(browser) {
   members[10].peer.latency = -1
   let mode = 'ok'
   let calls = 0
-  function reply(route) {
+  let releaseRetry
+  async function reply(route) {
     calls++
+    if (mode === 'hold') await new Promise(resolve => { releaseRetry = resolve })
     if (mode === 'error') return route.fulfill({ status: 502, json: { error: 'test outage' } })
     if (mode === 'disconnect') return route.abort('connectionfailed')
     if (mode === 'no peers') return route.fulfill({ json: members.map(m => ({ ...m, peer: undefined, peerUnavailable: true })) })
@@ -169,8 +171,16 @@ async function scenarios(browser) {
     assert.equal(await page.locator('.devices .unknown').count(), 5)
     assert.equal(await page.locator('.links .online').count(), 0)
     await tabs.nth(1).click()
-    mode = 'ok'
+    mode = 'hold'
+    const position = await retry.boundingBox()
     await retry.click()
+    await page.waitForFunction(() => document.querySelector('.status-notice button')?.disabled)
+    for (const delay of [16, 64, 120]) {
+      await page.clock.fastForward(delay)
+      assert.deepEqual(await retry.boundingBox(), position)
+    }
+    mode = 'ok'
+    releaseRetry()
     await notice.waitFor({ state: 'hidden' })
     await rows.first().locator('.online').waitFor()
     for (const failure of ['error', 'disconnect']) {

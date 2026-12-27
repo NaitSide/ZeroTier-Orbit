@@ -213,7 +213,7 @@ function confirmDeleteNetwork() {
             {{ failed ? t('Could not load members') : t('Device status unavailable') }}
             <template v-if="lastUpdate"> · {{ t('Last successful update') }} {{ lastUpdate }}</template>
           </span>
-          <Button text size="small" :label="t('Retry')" :loading="list.loading.value" @click="reload" />
+          <Button text size="small" :label="t('Retry')" :disabled="list.loading.value" :aria-busy="list.loading.value" @click="reload" />
         </div>
         <TabPanels>
           <TabPanel value="overview">

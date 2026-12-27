@@ -102,6 +102,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/organizations", s.requireAuth(organizationRead, s.handleListOrganizations))
 	s.mux.HandleFunc("POST /api/organizations", s.requireAuth(ownerSessionOnly, s.handleCreateOrganization))
 	s.mux.HandleFunc("GET /api/organizations/{orgId}", s.requireAuth(organizationRead, s.handleGetOrganization))
+	s.mux.HandleFunc("PATCH /api/organizations/{orgId}", s.requireAuth(ownerSessionOnly, s.handleRenameOrganization))
 	s.mux.HandleFunc("DELETE /api/organizations/{orgId}", s.requireAuth(ownerSessionOnly, s.handleDeleteOrganization))
 	s.mux.HandleFunc("POST /api/organizations/{orgId}/members", s.requireAuth(ownerSessionOnly, s.handleAddOrgMember))
 	s.mux.HandleFunc("DELETE /api/organizations/{orgId}/members/{username}", s.requireAuth(ownerSessionOnly, s.handleRemoveOrgMember))

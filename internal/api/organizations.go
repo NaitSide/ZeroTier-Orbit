@@ -2,6 +2,7 @@ package api
 
 import (
 	"net/http"
+	"strings"
 
 	"github.com/antonio-damaso/ztpanel/internal/orgsvc"
 )
@@ -77,6 +78,26 @@ func (s *Server) handleGetOrganization(w http.ResponseWriter, r *http.Request) {
 	if org := s.requestedOrganization(w, r); org != nil {
 		writeJSON(w, 200, org)
 	}
+}
+
+func (s *Server) handleRenameOrganization(w http.ResponseWriter, r *http.Request) {
+	var req struct{ Name string }
+	if err := decodeJSON(r, &req); err != nil || strings.TrimSpace(req.Name) == "" {
+		writeError(w, 400, "organization name is required")
+		return
+	}
+	name := strings.TrimSpace(req.Name)
+	id := r.PathValue("orgId")
+	if err := s.orgs.Rename(id, name); err != nil {
+		if err == orgsvc.ErrNotFound {
+			writeError(w, 404, "organization not found")
+			return
+		}
+		writeError(w, 500, "could not rename organization")
+		return
+	}
+	s.audit.Record(userFromContext(r), "renamed organization", id, name)
+	writeJSON(w, 200, nil)
 }
 
 func (s *Server) handleDeleteOrganization(w http.ResponseWriter, r *http.Request) {

@@ -122,6 +122,7 @@ func TestOwnerAndViewers(t *testing.T) {
 				want = 200
 			}
 			request("GET", orgs+"/"+a.ID, want)
+			request("PATCH", orgs+"/"+a.ID, 403)
 			if strings.Contains(request("GET", na, want), first) != tc.member {
 				t.Fatal("network list scope")
 			}
@@ -181,6 +182,12 @@ func TestOwnerAndViewers(t *testing.T) {
 			t.Fatal("refusal changed data or bindings")
 		}
 	}
+	admin("PATCH", orgs+"/"+a.ID, map[string]string{"name": "   "}, 400)
+	admin("PATCH", orgs+"/"+a.ID, map[string]string{"name": " Renamed "}, 200)
+	if !strings.Contains(admin("GET", orgs+"/"+a.ID, nil, 200), `"name":"Renamed"`) {
+		t.Fatal("rename failed")
+	}
+	expectAccess(t, doJSON(t, viewer, "GET", e.url(net+first), nil), 200)
 	// Moving a network or removing membership must affect the very next request.
 	admin("POST", nb+"/"+first, nil, 200)
 	expectAccess(t, doJSON(t, viewer, "GET", e.url(net+first), nil), 403)
@@ -197,6 +204,7 @@ func TestOwnerAndViewers(t *testing.T) {
 		t.Fatal("MCP kept revoked access")
 	}
 	expectAccess(t, doBearer(t, ownerRW, "PATCH", e.url(net+first), map[string]string{"name": "allowed"}), 200)
+	expectAccess(t, doBearer(t, ownerRW, "PATCH", e.url(orgs+"/"+a.ID), map[string]string{"name": "allowed"}), 403)
 	admin("DELETE", net+first, nil, 200)
 	if id, err := e.server.orgs.OrgForNetwork(first); err != nil || id != "" {
 		t.Fatal("deleted network kept binding")
