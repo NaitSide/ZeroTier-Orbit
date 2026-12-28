@@ -120,8 +120,8 @@ const networkActions = computed(() => {
     { label: t('Move to another group'), icon: 'pi pi-arrow-right', command: () => { operation.value = 'assign' } },
     { label: t('Remove from group'), icon: 'pi pi-minus-circle', command: () => confirm.require({
       group: 'my-networks', header: t('Remove from group'),
-      message: [network.name, network.nwid, network.organization, t('Group members will lose access to this network in Orbit.')].join(' · '),
-      acceptProps: { label: t('Detach'), severity: 'danger' },
+      message: [network.name, network.engine === 'amneziawg' ? network.routes?.[0]?.target : network.nwid, network.organization, t('Group members will lose access to this network in Orbit.')].filter(Boolean).join(' · '),
+      acceptProps: { label: t('Detach'), severity: 'danger', outlined: true },
       rejectProps: { label: t('Cancel'), severity: 'secondary', outlined: true },
       accept: async () => {
         try {
@@ -177,9 +177,10 @@ function openNetwork(network: { nwid: string }) {
         <Column v-if="auth.engines === 'both'" :header="t('Engine')">
           <template #body="{ data }">{{ data.engine === 'amneziawg' ? 'AmneziaWG' : 'ZeroTier' }}</template>
         </Column>
-        <Column field="nwid" :header="t('Network ID')">
+        <Column v-if="networks.some(n => n.engine !== 'amneziawg')" field="nwid" :header="t('Network ID')">
           <template #body="{ data }">
-            <span class="zp-mono network-id">{{ data.nwid }}</span>
+            <span v-if="data.engine !== 'amneziawg'" class="zp-mono network-id">{{ data.nwid }}</span>
+            <span v-else>—</span>
           </template>
         </Column>
         <Column field="subnets" :header="t('Subnet')">

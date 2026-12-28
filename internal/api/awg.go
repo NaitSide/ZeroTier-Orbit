@@ -3,6 +3,8 @@ package api
 import (
 	"errors"
 	"net/http"
+	"regexp"
+	"strings"
 	"time"
 
 	"github.com/antonio-damaso/ztpanel/internal/awg"
@@ -84,6 +86,22 @@ func (s *Server) awgMembers(id string) ([]map[string]any, error) {
 	return nil, errNetworkMissing
 }
 
+// AmneziaWG for Windows uses the file stem as a tunnel name (32 ASCII characters).
+var invalidTunnelChars = regexp.MustCompile(`[^a-zA-Z0-9_=+.-]+`)
+var reservedTunnelName = regexp.MustCompile(`(?i)^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)`)
+
+func profileFilename(name, ip string) string {
+	name = strings.TrimSuffix(strings.TrimSpace(name), ".conf")
+	name = strings.Trim(invalidTunnelChars.ReplaceAllString(name, "_"), "._")
+	if name == "" {
+		name = "device-" + ip
+	}
+	if reservedTunnelName.MatchString(name) {
+		name = "_" + name
+	}
+	return strings.TrimRight(name[:min(len(name), 32)], ".") + ".conf"
+}
+
 func (s *Server) handleEnroll(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if !isAWG(id) {
@@ -110,7 +128,8 @@ func (s *Server) handleEnroll(w http.ResponseWriter, r *http.Request) {
 	}
 	s.audit.Record(userFromContext(r), "added AmneziaWG device", p.ID+" on "+id, "")
 	w.Header().Set("Content-Type", "application/octet-stream")
-	w.Header().Set("Content-Disposition", "attachment; filename=\"orbit-"+p.ID[:8]+".conf\"")
+	w.Header().Set("X-Orbit-Device-ID", p.ID)
+	w.Header().Set("Content-Disposition", "attachment; filename=\""+profileFilename(p.Name, p.IP.String())+"\"")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.WriteHeader(http.StatusCreated)
 	_, _ = w.Write([]byte(cfg))

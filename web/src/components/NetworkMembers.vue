@@ -110,7 +110,7 @@ function confirmDelete(member: Member) {
     message: `${t('Remove from this network?')} ${member.address}`,
     header: t('Remove member'),
     icon: 'pi pi-exclamation-triangle',
-    acceptProps: { severity: 'danger', label: t('Remove') },
+    acceptProps: { severity: 'danger', outlined: true, label: t('Remove') },
     rejectProps: { severity: 'secondary', outlined: true, label: t('Cancel') },
     accept: async () => {
       try {

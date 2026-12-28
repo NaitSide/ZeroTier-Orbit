@@ -27,6 +27,7 @@ import InputText from 'primevue/inputtext'
 import Skeleton from 'primevue/skeleton'
 
 interface NetworkSummary {
+  routes?: { target: string }[]
   engine?: string
   nwid: string
   name: string
@@ -155,14 +156,16 @@ function confirmRemoval(path: string, header: string, message: string, detach = 
     group: 'organization',
     header, message,
     icon: 'pi pi-exclamation-triangle',
-    acceptProps: { severity: 'danger', label: t(detach ? 'Detach' : 'Delete') },
+    acceptProps: { severity: 'danger', outlined: true, label: t(detach ? 'Detach' : 'Delete') },
     rejectProps: { severity: 'secondary', outlined: true, label: t('Cancel') },
     accept: () => change(() => api.delete(path), path === `/organizations/${orgId}`),
   })
 }
 
 function networkActions(network: NetworkSummary) {
-  const label = (network.name || t('Network')) + ' · ' + network.nwid
+  const label = network.engine === 'amneziawg'
+    ? [network.name, network.routes?.[0]?.target].filter(Boolean).join(' · ')
+    : (network.name || t('Network')) + ' · ' + network.nwid
   return [
     { label: t('Move to another group'), icon: 'pi pi-arrow-right', command: () => {
       moving.value = network
@@ -229,7 +232,7 @@ function removeMember(member: OrgMember) {
     message: t('Remove member') + ' · ' + member.username + '?',
     header: t('Remove member'),
     icon: 'pi pi-exclamation-triangle',
-    acceptProps: { severity: 'danger', label: t('Remove') },
+    acceptProps: { severity: 'danger', outlined: true, label: t('Remove') },
     rejectProps: { severity: 'secondary', outlined: true, label: t('Cancel') },
     accept: async () => {
       await api.delete(`/organizations/${orgId}/members/${encodeURIComponent(member.username)}`)
@@ -287,8 +290,11 @@ function removeMember(member: OrgMember) {
                 <Column v-if="auth.engines === 'both'" :header="t('Engine')">
                   <template #body="{ data }">{{ data.engine === 'amneziawg' ? 'AmneziaWG' : 'ZeroTier' }}</template>
                 </Column>
-                <Column field="nwid" :header="t('Network ID')">
-                  <template #body="{ data }"><span class="zp-mono">{{ data.nwid }}</span></template>
+                <Column v-if="networks.some(n => n.engine !== 'amneziawg')" field="nwid" :header="t('Network ID')">
+                  <template #body="{ data }">
+                    <span v-if="data.engine !== 'amneziawg'" class="zp-mono">{{ data.nwid }}</span>
+                    <span v-else>—</span>
+                  </template>
                 </Column>
                 <Column field="private" :header="t('Access')">
                   <template #body="{ data }">

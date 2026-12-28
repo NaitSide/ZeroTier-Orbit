@@ -8,7 +8,7 @@ import Select from 'primevue/select'
 import InputText from 'primevue/inputtext'
 import Button from 'primevue/button'
 
-interface Network { nwid: string; name: string; organization?: string; groupId?: string }
+interface Network { engine?: string; routes?: { target: string }[]; nwid: string; name: string; organization?: string; groupId?: string }
 const props = defineProps<{ network?: Network; group?: { id: string; name: string }; create?: boolean }>()
 const emit = defineEmits<{ close: []; changed: [] }>()
 const groups = useOrgsStore()
@@ -23,7 +23,10 @@ const target = computed(() => props.group ?? groups.organizations.find(item => i
 const choices = computed(() => groups.organizations.filter(item => item.id !== props.network?.groupId))
 const heading = computed(() => props.create ? t('Create group') : props.group ? t('Select existing network')
   : props.network?.groupId ? t('Move to another group') : t('Add to group'))
-const label = (item: Network) => (item.name || t('(unnamed)')) + ' · ' + item.nwid
+const label = (item: Network) => [
+  item.name || t('(unnamed)'),
+  item.engine === 'amneziawg' ? item.routes?.[0]?.target : item.nwid,
+].filter(Boolean).join(' · ')
 
 async function loadOptions() {
   error.value = ''

@@ -144,10 +144,10 @@ function togglePrivate(value: boolean) {
 function confirmDeleteNetwork() {
   if (!network.value) return
   confirm.require({
-    message: `${t('Delete network permanently?')} ${network.value.nwid}`,
+    message: `${t('Delete network permanently?')} ${awg.value ? network.value.name + ' · ' + network.value.routes[0].target : network.value.nwid}`,
     header: t('Delete network'),
     icon: 'pi pi-exclamation-triangle',
-    acceptProps: { severity: 'danger', label: t('Delete') },
+    acceptProps: { severity: 'danger', outlined: true, label: t('Delete') },
     rejectProps: { severity: 'secondary', outlined: true, label: t('Cancel') },
     accept: async () => {
       try {
@@ -194,7 +194,7 @@ function confirmDeleteNetwork() {
             </template>
             <Tag :severity="network.private ? 'info' : 'warn'" :value="network.private ? t('Private') : t('Public')" />
           </div>
-          <div class="zp-row zp-page-subtitle" style="gap: 2px">
+          <div v-if="!awg" class="zp-row zp-page-subtitle" style="gap: 2px">
             <span class="zp-mono" style="user-select: all">{{ network.nwid }}</span>
             <Button text rounded :aria-label="t('Copy network ID')" :title="t('Copy network ID')" @click="copyNetworkId">
               <template #icon><Copy :size="16" aria-hidden="true" /></template>

@@ -48,3 +48,20 @@ export function subnetPlan(address: string, prefix: number) {
     count: size - 3,
   }
 }
+
+// AmneziaWG assigns the first host to a device too. Only network and broadcast are reserved.
+export function freeDeviceAddresses(subnet: string, assigned: Set<string>) {
+  const [address = '', mask] = subnet.split('/')
+  const base = ipv4(address)
+  const bits = Number(mask)
+  if (base === undefined || !Number.isInteger(bits) || bits < 16 || bits > 30) return []
+  const size = 2 ** (32 - bits)
+  if (base % size !== 0) return []
+  const broadcast = base + size - 1
+  const free: string[] = []
+  for (let ip = base + 1; ip < broadcast; ip++) {
+    const value = dotted(ip)
+    if (!assigned.has(value)) free.push(value)
+  }
+  return free
+}

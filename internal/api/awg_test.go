@@ -96,6 +96,9 @@ func checkEngineBoundaries(t *testing.T, remote bool) {
 	if resp.Header.Get("Cache-Control") != "no-store" {
 		t.Fatal("profile caching")
 	}
+	if resp.Header.Get("X-Orbit-Device-ID") != hub.Networks()[0].Peers[0].ID || resp.Header.Get("Content-Disposition") != `attachment; filename="test.conf"` {
+		t.Fatal("profile is not linked to the newly created device")
+	}
 	cfg := expectAccess(t, resp, 201)
 	if !strings.Contains(cfg, "PrivateKey = ") || !strings.Contains(cfg, "AllowedIPs = 10.77.0.0/24") {
 		t.Fatal("missing profile")
@@ -152,5 +155,20 @@ func checkEngineBoundaries(t *testing.T, remote bool) {
 		request(owner, "POST", base, create, 502)
 		request(owner, "POST", base, map[string]string{"name": "blocked", "engine": "zerotier", "subnet": "10.88.0.0/24"}, 502)
 		request(owner, "GET", path, nil, 502)
+	}
+}
+
+func TestProfileFilename(t *testing.T) {
+	for name, want := range map[string]string{
+		"VivoBook": "VivoBook.conf",
+		"Lab PC.conf": "Lab_PC.conf",
+		"CON": "_CON.conf",
+		"../": "device-10.0.0.1.conf",
+		"Станция": "device-10.0.0.1.conf",
+		strings.Repeat("x", 40): strings.Repeat("x", 32) + ".conf",
+	} {
+		if got := profileFilename(name, "10.0.0.1"); got != want {
+			t.Errorf("%q: got %q, want %q", name, got, want)
+		}
 	}
 }

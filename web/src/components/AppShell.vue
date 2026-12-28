@@ -15,8 +15,18 @@ const route = useRoute()
 const auth = useAuthStore()
 const orgs = useOrgsStore()
 const userMenu = ref()
-const settingsOpen = ref(false)
 const sidebarOpen = ref(false)
+const settingsOpen = ref(false)
+const linkedSection = computed(() => {
+  if (route.name === 'users' && auth.owner) return 'Panel users'
+  if (route.name === 'account' && !auth.mustChangePassword) return 'My account'
+  return undefined
+})
+
+function closeSettings() {
+  settingsOpen.value = false
+  if (linkedSection.value) router.replace({ name: 'networks' })
+}
 
 watch(() => auth.mustChangePassword, required => {
   if (!required && route.name !== 'networks') void orgs.load(true).catch(() => { /* The networks page offers retry. */ })
@@ -28,11 +38,11 @@ watch(
   () => route.fullPath,
   () => {
     sidebarOpen.value = false
+    settingsOpen.value = false
   },
 )
 
 const userMenuItems = computed(() => [
-  { label: t('Account'), icon: 'pi pi-user', command: () => router.push({ name: 'account' }) },
   { label: t('Settings'), icon: 'pi pi-cog', command: () => { sidebarOpen.value = false; settingsOpen.value = true } },
   { separator: true },
   { label: t('Log out'), icon: 'pi pi-sign-out', command: () => handleLogout() },
@@ -116,9 +126,6 @@ async function createOrganization() {
 
         <nav v-if="auth.owner" class="nav-section">
           <p class="nav-label">{{ t('Admin') }}</p>
-          <router-link to="/users" class="nav-link">
-            <i class="pi pi-users" /><span>{{ t('Panel users') }}</span>
-          </router-link>
           <router-link v-if="auth.engines !== 'amneziawg'" to="/moons" class="nav-link">
             <i class="pi pi-moon" /> {{ t('Moons and planets') }}
           </router-link>
@@ -138,7 +145,7 @@ async function createOrganization() {
       </div>
     </aside>
 
-    <OrbitSettings v-if="settingsOpen" @close="settingsOpen = false" />
+    <OrbitSettings v-if="settingsOpen || linkedSection" :key="route.path" :initial="linkedSection" @close="closeSettings" />
     <main class="content">
       <slot />
     </main>

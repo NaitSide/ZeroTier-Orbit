@@ -12,6 +12,7 @@ import Button from 'primevue/button'
 import Dialog from 'primevue/dialog'
 import InputText from 'primevue/inputtext'
 import { KeySquare, Trash2 } from '@lucide/vue'
+import PasswordForm from '../components/PasswordForm.vue'
 import PasswordField from '../components/PasswordField.vue'
 import Checkbox from 'primevue/checkbox'
 import Tag from 'primevue/tag'
@@ -35,6 +36,7 @@ const newName = ref('')
 const newPassword = ref('')
 const creating = ref(false)
 
+const ownPasswordOpen = ref(false)
 const resetOpen = ref(false)
 const resetTarget = ref<PanelUser | null>(null)
 const resetPassword = ref('')
@@ -101,7 +103,7 @@ function confirmDelete(user: PanelUser) {
     message: t('Delete user “{name}”? This cannot be undone.').replace('{name}', () => user.name),
     header: t('Delete user'),
     icon: 'pi pi-exclamation-triangle',
-    acceptProps: { severity: 'danger', label: t('Delete') },
+    acceptProps: { severity: 'danger', outlined: true, label: t('Delete') },
     rejectProps: { severity: 'secondary', outlined: true, label: t('Cancel') },
     accept: async () => {
       try {
@@ -117,12 +119,9 @@ function confirmDelete(user: PanelUser) {
 </script>
 
 <template>
-  <div class="zp-page">
-    <div class="zp-page-header">
-      <div>
-        <h1>{{ t('Panel users') }}</h1>
-        <p class="zp-page-subtitle">{{ t('Add a user to a group to share its networks.') }}</p>
-      </div>
+  <div>
+    <div class="zp-row-between" style="margin-bottom: 14px">
+      <p class="zp-page-subtitle" style="margin: 0">{{ t('Add a user to a group to share its networks.') }}</p>
       <Button :label="t('Add user')" icon="pi pi-plus" @click="createOpen = true" />
     </div>
 
@@ -145,7 +144,11 @@ function confirmDelete(user: PanelUser) {
         <Column v-if="auth.owner" header="" style="width: 120px">
           <template #body="{ data }">
             <div style="display: flex; align-items: center; gap: 4px">
-              <Button :disabled="data.name === auth.username" text rounded
+              <Button v-if="data.name === auth.username" text rounded
+                :aria-label="t('Update password')" :title="t('Update password')" @click="ownPasswordOpen = true">
+                <template #icon><KeySquare :size="18" aria-hidden="true" /></template>
+              </Button>
+              <Button v-else text rounded
                 :aria-label="t('Set password')" :title="t('Set password')" @click="openReset(data)">
                 <template #icon><KeySquare :size="18" aria-hidden="true" /></template>
               </Button>
@@ -163,6 +166,11 @@ function confirmDelete(user: PanelUser) {
         </Column>
       </DataTable>
     </div>
+
+    <Dialog v-model:visible="ownPasswordOpen" :header="t('Change password')" modal
+      style="width: min(440px, 94vw)" :close-button-props="{ 'aria-label': t('Close') }">
+      <PasswordForm prefix="own-" @updated="ownPasswordOpen = false" />
+    </Dialog>
 
     <Dialog v-model:visible="createOpen" @hide="newPassword = ''" :header="t('Add user')" modal
       style="width: min(420px, 94vw)" :close-button-props="{ 'aria-label': t('Close') }">

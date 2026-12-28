@@ -325,3 +325,35 @@ body {
 }
 
 .zp-page .p-tag { font-weight: 400; }
+
+.network-select.p-select-open .p-select-dropdown-icon { transform: rotate(180deg) }
+@media (prefers-reduced-motion: no-preference) {
+  .network-select .p-select-dropdown-icon { transition: transform 140ms ease-out }
+}
+/* PrimeVue mounts the menu under body and flips it above the field when space is tight. */
+.network-wizard-menu.p-select-overlay {
+  /* Override the inline margin added during overlay alignment. */
+  margin-top: 6px !important;
+  border: 1px solid var(--p-select-focus-border-color);
+  border-radius: var(--p-select-border-radius);
+  box-shadow: 0 10px 24px rgb(0 0 0 / 16%);
+}
+.network-wizard-menu[style*="transform-origin: center bottom"] { margin-top: -6px !important }
+.network-wizard-menu .p-select-list-container {
+  scrollbar-width: thin;
+  scrollbar-color: var(--zp-text-muted) transparent;
+}
+.network-wizard-menu .p-select-list { padding: 6px; gap: 4px }
+.network-wizard-menu .p-select-option {
+  min-height: 34px;
+  padding: 8px 10px;
+  border-radius: var(--p-select-border-radius);
+  font-size: 13px;
+  font-weight: 600;
+  scroll-margin-block: 6px;
+}
+.network-wizard-menu .p-select-option.p-select-option-selected,
+.network-wizard-menu .p-select-option.p-select-option-selected.p-focus {
+  color: var(--p-primary-hover-color);
+  background: color-mix(in srgb, var(--p-primary-color) 12%, transparent);
+}

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRouter } from 'vue-router'
 import { useToast } from 'primevue/usetoast'
 import { api, errorMessage } from '../api/client'
 import { useAuthStore } from '../stores/auth'
@@ -11,12 +11,12 @@ import { t } from '../i18n'
 
 const { prefix } = defineProps<{ prefix: string }>()
 
-const route = useRoute()
+const emit = defineEmits<{ updated: [] }>()
 const router = useRouter()
 const toast = useToast()
 const auth = useAuthStore()
 
-const forced = route.query.forced === '1'
+const forced = auth.mustChangePassword
 const currentPassword = ref('')
 const newPassword = ref('')
 const confirmPassword = ref('')
@@ -40,6 +40,7 @@ async function submit() {
     await api.post('/me/password', { currentPassword: currentPassword.value, newPassword: newPassword.value })
     if (auth.mustChangePassword) await auth.checkSession()
     toast.add({ severity: 'success', summary: t('Password updated'), life: 3000 })
+    emit('updated')
     if (forced) router.push({ name: 'networks' })
     currentPassword.value = ''
     newPassword.value = ''

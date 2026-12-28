@@ -6,6 +6,7 @@ web/dist/*
 
 *.md
 !README.md
+!/README.en.md
 
 # Orbit AmneziaWG private keys
 amneziawg.json

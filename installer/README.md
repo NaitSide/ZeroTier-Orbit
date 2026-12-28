@@ -1,20 +1,47 @@
 # Установщик Orbit
 
-[Команда установки и первый вход](../README.md)
+[Команда установки](../README.md#установка-zerotier-и-orbit) · [English](../README.en.md)
+
+## Первый вход
+
+На своём компьютере открой SSH-туннель, заменив `user@server` логином и адресом сервера.
+
+```bash
+ssh -N -L 127.0.0.1:3000:127.0.0.1:3000 user@server
+```
+
+Оставь окно открытым, зайди на [127.0.0.1:3000](http://127.0.0.1:3000) и создай администратора. Язык и тема доступны в меню пользователя → «Настройки» → «Основное».
+
+## First sign-in
+
+On your computer, replace `user@server` with your SSH username and server address.
+
+```bash
+ssh -N -L 127.0.0.1:3000:127.0.0.1:3000 user@server
+```
+
+Keep the terminal open, visit [127.0.0.1:3000](http://127.0.0.1:3000) and create your admin account.
+
+## Install with AmneziaWG
+
+For a fresh installation, replace the last line of the [install command](../README.en.md#install-zerotier-and-orbit) with one of the following. Substitute your server's public IPv4 address and an available UDP port for `192.0.2.1:51820`.
+
+- AmneziaWG only — `ORBIT_LANG=en bash "$orbit/installer/install.sh" orbit-install amneziawg 192.0.2.1:51820`
+- ZeroTier and AmneziaWG — `ORBIT_LANG=en bash "$orbit/installer/install.sh" orbit-install both 192.0.2.1:51820`
 
 ## Движки сетей
 
-Сборка 0.1.28 предназначена для локальных испытаний и чистого стенда Ubuntu 24.04 amd64. Используй каталог `installer` из проверяемой копии. Обычное обновление сохраняет текущий набор движков. При выборе другого набора или изменении адреса установщик остановится. Перенос сетей ZeroTier на AmneziaWG не выполняется.
+На чистом сервере с Ubuntu 24.04 amd64 для установки с AmneziaWG замени последнюю строку [команды установки](../README.md#установка-zerotier-и-orbit) одной из команд ниже. Обычное обновление сохраняет текущий набор движков. При выборе другого набора или изменении адреса установщик остановится.
 
-| Режим | Команда в каталоге `installer` |
+| Режим | Последняя строка команды установки |
 |---|---|
-| ZeroTier | `bash install.sh`, пункт 1 |
-| Только AmneziaWG | `bash install.sh orbit-install amneziawg 192.0.2.1:51820` |
-| ZeroTier и AmneziaWG | `bash install.sh orbit-install both 192.0.2.1:51820` |
+| ZeroTier | `bash "$orbit/installer/install.sh"`, пункт 1 |
+| Только AmneziaWG | `bash "$orbit/installer/install.sh" orbit-install amneziawg 192.0.2.1:51820` |
+| ZeroTier и AmneziaWG | `bash "$orbit/installer/install.sh" orbit-install both 192.0.2.1:51820` |
 
 Вместо `192.0.2.1` укажи доступный клиентам IPv4 сервера. Выбери свободный UDP-порт от 1024 до 65535. При NAT внешний и внутренний порты должны совпадать. Для стенда с AmneziaWG нужны Docker Compose v2 и доступное символьное устройство `/dev/net/tun`.
 
-### Новая установка 0.1.28
+### Новая установка
 
 - Панель работает через SSH-туннель на `127.0.0.1:3000`. Переменная `ORBIT_ENGINES` задаёт режим. По умолчанию выбран только ZeroTier. В режиме `amneziawg` панель не получает токен ZeroTier и сокет шлюза.
 - В режимах `amneziawg` и `both` установщик проверяет [архив AWG 3.1](bundle/README.md), загружает его в Docker и собирает образ узла. Для сборки Go и панели нужен интернет. Отдельная установка Nait-AWG не требуется.

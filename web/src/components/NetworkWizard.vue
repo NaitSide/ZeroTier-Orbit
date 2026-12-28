@@ -69,9 +69,13 @@ async function create() {
     <form @submit.prevent="create">
       <div v-if="auth.engines === 'both'" class="zp-field">
         <label for="wizard-engine">{{ t('Network engine') }}</label>
-        <Select v-model="engine" input-id="wizard-engine" :options="engines" option-label="label" option-value="value" fluid :disabled="saving" @change="error = ''" />
+        <Select class="network-select" v-model="engine" input-id="wizard-engine" :options="engines" option-label="label" option-value="value" fluid
+          overlay-class="network-wizard-menu" scroll-height="206px" :disabled="saving" @change="error = ''" />
       </div>
-      <p class="hint"><i class="pi pi-lock" /> {{ awg ? t('AmneziaWG uses a separate profile and a fixed IP for each device.') : t('Private network. You approve each device.') }}</p>
+      <p class="hint">
+        <i class="pi pi-lock" />
+        {{ awg ? t('Each device has its own connection profile and a static IP address.') : t('You decide which devices can access the network.') }}
+      </p>
       <div class="zp-field">
         <label for="wizard-name">{{ t('Network name') }}</label>
         <InputText id="wizard-name" v-model="name" autofocus :disabled="saving" fluid :placeholder="t('e.g. sample_net')" @focus="($event.target as HTMLInputElement).select()" />
@@ -83,16 +87,25 @@ async function create() {
         </div>
         <div class="zp-field">
           <label for="wizard-mask">{{ t('Subnet mask') }}</label>
-          <Select v-model="prefix" input-id="wizard-mask" :options="masks" option-label="label" option-value="bits" fluid :disabled="loading || saving" @change="error = ''" />
+          <Select class="network-select" v-model="prefix" input-id="wizard-mask" :options="masks" option-label="label" option-value="bits" fluid
+            overlay-class="network-wizard-menu" scroll-height="206px" :disabled="loading || saving" @change="error = ''" />
         </div>
       </div>
       <div class="preview" aria-live="polite">
         <span v-if="loading">{{ t('Loading…') }}</span>
         <template v-else-if="plan">
-          <strong>{{ plan.target }}</strong>
-          <small>{{ awg ? t('Device addresses') : t('Automatic addresses') }}</small>
-          <span class="zp-mono">{{ awg ? plan.gateway : plan.pool.ipRangeStart }} – {{ plan.pool.ipRangeEnd }}</span>
-          <small v-if="!awg">{{ t('Reserved for the gateway') }} · {{ plan.gateway }}</small>
+          <div class="preview-field">
+            <small>{{ t('Subnet') }}</small>
+            <code>{{ plan.target }}</code>
+          </div>
+          <div class="preview-field">
+            <small>{{ awg ? t('Device address range') : t('Automatic addresses') }}</small>
+            <code>{{ awg ? plan.gateway : plan.pool.ipRangeStart }} – {{ plan.pool.ipRangeEnd }}</code>
+          </div>
+          <div v-if="!awg" class="preview-field">
+            <small>{{ t('Reserved for the gateway') }}</small>
+            <code>{{ plan.gateway }}</code>
+          </div>
         </template>
         <span v-else>{{ t('Enter a private IPv4 address, for example 10.143.0.0.') }}</span>
       </div>
@@ -110,9 +123,9 @@ async function create() {
 
 <style scoped>
 .fields { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.15fr); gap: 12px }
-.preview { display: grid; gap: 6px; background: var(--zp-bg); border: 1px solid var(--zp-border); padding: 14px; border-radius: 9px }
-.preview small, .hint { color: var(--zp-text-muted); font-size: 13px; line-height: 1.5 }
-.hint { margin: 0 0 16px }
+.preview { display: grid; gap: 12px; background: var(--zp-bg); border: 1px solid var(--zp-border); padding: 14px; border-radius: 9px }
+.preview-field { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere }
+.hint { color: var(--zp-text-muted); font-size: 13px; line-height: 1.5; margin: 0 0 16px }
 .preview + .hint { margin-top: 10px }
 .hint i { margin-right: 4px; font-size: 12px }
 .actions { justify-content: flex-end; margin-top: 20px }
